@@ -78,7 +78,9 @@ async function sendDailyReport(day,force=false,editExisting=false){
  const official=corrections[0]||null,officialDay=official?String(official.away):'';
  const finished=all.filter(r=>/^\d+$/.test(String(r.match_id))&&n(r.message_id)<0&&hasEntryQuote(r.score)&&entryQuote(r.score)>1)
    // Non considerare la WIN Marítimo-Nacional 27/11: gol già avvenuto al momento dell'avviso.
-   .filter(r=>!(String(r.match_id)==='5887685'&&String(r.created_at||'').startsWith('2026-11-27')&&String(r.market||'')==='Over 2.5'));
+   .filter(r=>!(String(r.match_id)==='5887685'&&String(r.created_at||'').startsWith('2026-11-27')&&String(r.market||'')==='Over 2.5'))
+   // Ravenna-Torres: rigore gia' in corso all'arrivo del segnale, WIN non valida.
+   .filter(r=>!(String(r.match_id)==='5990964'&&String(r.created_at||'').startsWith('2026-11-29')));
  const opening=DAILY_START_BANKROLL;
  let bank=opening,dayOpening=opening,wins=0,losses=0,dayProfit=0,pending=0;
  if(official&&officialDay<=day){
