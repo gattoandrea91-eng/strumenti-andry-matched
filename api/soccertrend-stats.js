@@ -46,6 +46,9 @@ for(const s of signals){
   // Segnale Marítimo-Nacional 27/11/2026: la rete era già arrivata prima dell'avviso.
   // Non conteggiare questa WIN a quota 9,00; conserva il dato originale nel DB.
   if(String(s.match_id)==='5887685' && String(s.created_at||'').startsWith('2026-11-27') && String(s.market||'')==='Over 2.5')continue;
+  // Ravenna-Torres 29/11/2026: rigore gia' in corso quando il segnale e' arrivato.
+  // Segnale non giocabile: escluso da WIN, win rate, profitto e cassa; record conservato.
+  if(String(s.match_id)==='5990964' && String(s.created_at||'').startsWith('2026-11-29') && String(s.market||'')==='Over 1.5')continue;
   const q=entryQuote(s.score);
   if(!q)continue;
   const result=n(s.score)>0?'WIN':'LOSS';
