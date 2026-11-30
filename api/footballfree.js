@@ -276,7 +276,7 @@ async function espnList(date){
     let minute='';
     if(state==='in'){
       for(const clock of rawClocks){
-        const m=clock.match(/^(\\d{1,3})(?:\\:(\\d{2}))?(?:\\+(\\d{1,2}))?['’]?$/);
+        const m=clock.match(/^(\d{1,3})(?::(\d{2}))?(?:\+(\d{1,2}))?['’]?$/);
         if(m){minute=String(Number(m[1])+Number(m[3]||0));break;}
       }
     }
