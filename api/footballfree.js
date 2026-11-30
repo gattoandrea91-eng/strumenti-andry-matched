@@ -272,8 +272,14 @@ async function espnList(date){
     const competition=event.competitions?.[0]||{},status=competition.status||event.status||{};
     const competitors=competition.competitors||[],home=competitors.find(c=>c.homeAway==='home'),away=competitors.find(c=>c.homeAway==='away');
     const type=status.type||{},state=String(type.state||'').toLowerCase();
-    const clock=String(status.displayClock||type.shortDetail||'');
-    const minute=state==='in'&&/^\d{1,3}(?:\+\d{1,2})?['’]?$/.test(clock.trim())?clock.trim():'';
+    const rawClocks=[status.displayClock,type.shortDetail,status.detail].map(x=>String(x||'').trim());
+    let minute='';
+    if(state==='in'){
+      for(const clock of rawClocks){
+        const m=clock.match(/^(\\d{1,3})(?:\\:(\\d{2}))?(?:\\+(\\d{1,2}))?['’]?$/);
+        if(m){minute=String(Number(m[1])+Number(m[3]||0));break;}
+      }
+    }
     const league=String(event.league?.slug||competition.league?.slug||'all').replace(/[^a-z0-9.]/gi,'')||'all';
     return {matchId:'espn:'+league+':'+event.id,leagueId:league,league:event.league?.name||'',country:'',home:home?.team?.displayName||home?.team?.name||'',away:away?.team?.displayName||away?.team?.name||'',
       homeGoals:espnNum(home?.score),awayGoals:espnNum(away?.score),started:state==='in'||state==='post',finished:state==='post',cancelled:type.name==='STATUS_CANCELED',score:(home?.score??'')+'-'+(away?.score??''),minute,utcTime:event.date||null};
