@@ -226,8 +226,78 @@ function mergeBridgeStats(stats,d){
   };
 }
 
+
+/**
+ * Fallback ESPN when FotMob declines server-side requests.
+ * ESPN is an independent, undocumented source: a match is actionable only if
+ * the response has a trustworthy live clock and real statistical values.
+ */
+const ESPN_BASE='https://site.api.espn.com/apis/site/v2/sports/soccer';
+function espnId(id){const m=String(id||'').match(/^espn:([a-z0-9.]+):([0-9]+)$/i);return m?{league:m[1],event:m[2]}:null}
+async function espnFetch(path){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),9000);
+  try{
+    const response=await fetch(ESPN_BASE+path,{headers:{Accept:'application/json'},cache:'no-store',signal:controller.signal});
+    if(!response.ok)throw Error('ESPN '+response.status);
+    return await response.json();
+  }finally{clearTimeout(timer)}
+}
+function espnNum(v){if(v===null||v===undefined)return null;const t=String(v).replace('%','').replace(',','.');const n=Number(t);return Number.isFinite(n)?n:null}
+function espnStats(summary){
+  const sides=summary?.boxscore?.teams;
+  if(!Array.isArray(sides)||sides.length<2)return null;
+  const make=(key,aliases)=>{
+    const get=side=>{const stat=(side.statistics||[]).find(x=>aliases.includes(String(x.name||x.abbreviation||'').toLowerCase().replace(/[^a-z0-9]/g,'')));return stat?espnNum(stat.displayValue??stat.value):null};
+    const byHome=sides.find(x=>x.homeAway==='home')||sides[0],byAway=sides.find(x=>x.homeAway==='away')||sides[1];
+    const home=get(byHome),away=get(byAway);return {home:home??0,away:away??0,total:(home??0)+(away??0),available:home!==null&&away!==null};
+  };
+  const totalShots=make('totalShots',['totalshots','shots','totalshotattempts','shotattempts']);
+  const shotsOnTarget=make('shotsOnTarget',['shotsontarget','shotsongoal','shotongoal']);
+  const corners=make('corners',['cornerkicks','corners','corner']);
+  // Require all three independent real stats: do not estimate or fabricate missing numbers.
+  if(!totalShots.available||!shotsOnTarget.available||!corners.available)return null;
+  const possession=make('possession',['possession','possessionpercentage']);
+  const touchesBox=make('touchesBox',['touchesinoppositionbox','touchesinbox','touchesoppbox']);
+  const bigChances=make('bigChances',['bigchances','bigchancescreated']);
+  return {totalShots,shotsOnTarget,corners,possession,touchesBox,bigChances,
+    shotsOffTarget:{home:Math.max(0,totalShots.home-shotsOnTarget.home),away:Math.max(0,totalShots.away-shotsOnTarget.away),total:Math.max(0,totalShots.total-shotsOnTarget.total)}};
+}
+async function espnList(date){
+  const d=String(date||todayYYYYMMDD());
+  if(!/^\d{8}$/.test(d))throw Error('Data ESPN non valida');
+  const data=await espnFetch('/all/scoreboard?dates='+d+'&limit=500');
+  const events=Array.isArray(data?.events)?data.events:[];
+  const matches=events.map(event=>{
+    const competition=event.competitions?.[0]||{},status=competition.status||event.status||{};
+    const competitors=competition.competitors||[],home=competitors.find(c=>c.homeAway==='home'),away=competitors.find(c=>c.homeAway==='away');
+    const type=status.type||{},state=String(type.state||'').toLowerCase();
+    const clock=String(status.displayClock||type.shortDetail||'');
+    const minute=state==='in'&&/^\d{1,3}(?:\+\d{1,2})?['’]?$/.test(clock.trim())?clock.trim():'';
+    const league=String(event.league?.slug||competition.league?.slug||'all').replace(/[^a-z0-9.]/gi,'')||'all';
+    return {matchId:'espn:'+league+':'+event.id,leagueId:league,league:event.league?.name||'',country:'',home:home?.team?.displayName||home?.team?.name||'',away:away?.team?.displayName||away?.team?.name||'',
+      homeGoals:espnNum(home?.score),awayGoals:espnNum(away?.score),started:state==='in'||state==='post',finished:state==='post',cancelled:type.name==='STATUS_CANCELED',score:(home?.score??'')+'-'+(away?.score??''),minute,utcTime:event.date||null};
+  }).filter(m=>m.home&&m.away&&m.matchId!=='espn:all:undefined');
+  const liveMatches=matches.filter(m=>m.started&&!m.finished&&!m.cancelled&&m.minute);
+  return {success:true,mode:'TODAY',provider:'ESPN_FALLBACK',degraded:true,date:d,totalMatches:matches.length,liveCount:liveMatches.length,liveMatches,allMatches:matches};
+}
+async function espnDetail(id,liveMinute){
+  const parsed=espnId(id);if(!parsed)throw Error('ID ESPN non valido');
+  const data=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
+  const stats=espnStats(data);
+  const minute=liveMinuteNumber(String(liveMinute||''))||0;
+  // No usable stats means no score and no alert. This is intentionally fail-closed.
+  if(!stats||!minute)return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',stats:{},statsSource:'NONE',recent15:{shots:0,shotsOnTarget:0,bigChances:0,xg:0},rtg:0,momentum:{latest:null,history:[],source:'UNAVAILABLE'},events:[],hasStats:false,hasFotmobStats:false,hasMomentum:false,hasShotmap:false,hasEvents:false};
+  return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,minute,minuteSource:'LIVE_LIST',stats,
+    statsSource:'ESPN',recent15:{shots:0,shotsOnTarget:0,bigChances:0,xg:0},rtg:calculateRtg(stats),momentum:{latest:null,history:[],source:'UNAVAILABLE'},events:[],hasStats:true,hasFotmobStats:false,hasMomentum:false,hasShotmap:false,hasEvents:false};
+}
+
 module.exports=async(req,res)=>{try{
   const matchId=String(req.query.matchId||"").trim();
+  if(espnId(matchId)){
+    try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
+    catch(error){return res.status(503).json({success:false,error:'Fonte ESPN temporaneamente non disponibile',details:String(error.message||error)})}
+  }
   if(matchId){
     const data=await fotmobFetch(`${FOTMOB_BASE}/matchDetails?matchId=${encodeURIComponent(matchId)}`),content=data?.content||{},statsRoot=content?.stats||{};
     const shotmap=content?.shotmap||null,ids=teamIds(data),reportedMinute=detailMinute(data),listMinute=liveMinuteNumber(String(req.query.liveMinute||'')),minuteNum=listMinute||reportedMinute;
@@ -298,7 +368,14 @@ module.exports=async(req,res)=>{try{
     });
   }
 
-  const date=String(req.query.date||todayYYYYMMDD()),data=await fotmobFetch(`${FOTMOB_BASE}/matches?date=${encodeURIComponent(date)}`),leagues=Array.isArray(data?.leagues)?data.leagues:[],matches=[];
+  const date=String(req.query.date||todayYYYYMMDD());
+  let data;
+  try{data=await fotmobFetch(`${FOTMOB_BASE}/matches?date=${encodeURIComponent(date)}`)}
+  catch(fotmobError){
+    try{return res.status(200).json(await espnList(date))}
+    catch(espnError){return res.status(503).json({success:false,error:'Fonti dati calcistici non disponibili',fotmob:String(fotmobError.message||fotmobError),alternative:String(espnError.message||espnError)})}
+  }
+  const leagues=Array.isArray(data?.leagues)?data.leagues:[],matches=[];
   for(const league of leagues){
     for(const match of(Array.isArray(league.matches)?league.matches:[])){
       const status=match.status||{},minute=getLiveMinute(status);
