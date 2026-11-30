@@ -24,6 +24,17 @@ const PROGRESSION_START_UTC='2026-11-02T15:03:00.000Z';
 const STAKE_CHANGE_UTC='2026-11-01T23:00:00.000Z'; // 02/11/2026 00:00 Europe/Rome
 function stakeForDate(iso){return String(iso||'')>=STAKE_CHANGE_UTC?50:20}
 const TRACKING_START_UTC='2026-10-26T23:00:00.000Z'; // 27/10/2026 00:00 Europe/Rome
+
+function romeDate(iso){return new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso))}
+function romeMidnightUtc(day){
+  const [year,month,date]=day.split('-').map(Number);
+  const localMidday=new Date(Date.UTC(year,month-1,date,12,0,0));
+  const zone=new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Rome',timeZoneName:'shortOffset'}).formatToParts(localMidday).find(x=>x.type==='timeZoneName')?.value||'GMT+1';
+  const match=zone.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+  const minutes=match?(match[1]==='-'?-1:1)*(Number(match[2])*60+Number(match[3]||0)):60;
+  return new Date(Date.UTC(year,month-1,date)-minutes*60000).toISOString();
+}
+
 const MAX_SIGNAL_MINUTE=99;
 function supaConfig(){const url=process.env.SUPABASE_URL||'https://aihwrkqfzhwedqdbxbxh.supabase.co',key=process.env.SOCCERTREND_SUPABASE_SECRET_KEY;if(!key)throw new Error('Manca SOCCERTREND_SUPABASE_SECRET_KEY su Vercel');return{url,key}}
 async function db(path){const{url,key}=supaConfig();const r=await fetch(`${url}/rest/v1/${path}`,{headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'},cache:'no-store'});const text=await r.text();if(!r.ok)throw new Error(`Supabase ${r.status}: ${text.slice(0,300)}`);return text?JSON.parse(text):null}
@@ -31,16 +42,18 @@ function entryQuote(score){const x=Math.abs(n(score));return x>=10000?(x%10000)/
 async function dbPages(path,pageSize=1000){const rows=[];for(let offset=0;offset<20000;offset+=pageSize){const sep=path.includes('?')?'&':'?';const page=await db(`${path}${sep}limit=${pageSize}&offset=${offset}`)||[];rows.push(...page);if(page.length<pageSize)return rows}throw new Error('Archivio SoccerTrend troppo grande: aumentare il limite di paginazione')}
 const euroRound=x=>Math.round((x+Number.EPSILON)*100)/100;
 module.exports=async(req,res)=>{if(String(req.query?.oddsMBrain||'')==='1')return oddsCacheHandler(req,res,getAdmin);if(String(req.query?.nba||'')==='1')return nbaMatrixHandler(req,res);try{
-const signals=await dbPages(`soccertrend_signals?message_id=lt.0&created_at=gte.${encodeURIComponent(TRACKING_START_UTC)}&signal_minute=lte.${MAX_SIGNAL_MINUTE}&select=score,signal_minute,match_id,home,away,market,created_at&order=created_at.asc`);
+const monthStartDay=romeDate(new Date().toISOString()).slice(0,7)+'-01';
+const monthStartUtc=romeMidnightUtc(monthStartDay);
+const signals=await dbPages(`soccertrend_signals?message_id=lt.0&created_at=gte.${encodeURIComponent(monthStartUtc)}&signal_minute=lte.${MAX_SIGNAL_MINUTE}&select=score,signal_minute,match_id,home,away,market,created_at&order=created_at.asc`);
 const savedStakes=await dbPages('soccertrend_signals?market=eq.PROGRESSION_STAKE&select=match_id,corners&order=created_at.asc');
 const officialRows=await db('soccertrend_signals?market=eq.OFFICIAL_RECAP&select=match_id,away,score,corners,touches,big_chances,shots,sot&order=created_at.desc&limit=1')||[];
-const official=officialRows[0]||null;
+const officialCandidate=officialRows[0]||null;
+const official=officialCandidate&&String(officialCandidate.away||'')>=monthStartDay?officialCandidate:null;
 const officialDay=official?String(official.away||''):'';
 const officialCapital=official?n(official.score)/100:null;
 const stakeByMatch=new Map(savedStakes.map(r=>[String(r.match_id).replace(/^STAKE_/,''),n(r.corners)/100]));
 let profit=0,postOfficialProfit=0,wins=0,losses=0;const bets=[];
 const byDay=new Map();
-const romeDate=iso=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso));
 for(const s of signals){
   if(['DAILY_REPORT','OFFICIAL_RECAP','PROGRESSION_STAKE','KELLY_STAKE'].includes(String(s.market||'')))continue;
   // Segnale Marítimo-Nacional 27/11/2026: la rete era già arrivata prima dell'avviso.
@@ -77,5 +90,5 @@ const total=wins+losses;
 const winRate=total?Math.round((wins/total)*1000)/10:0;
 const capital=Math.round((INITIAL_CAPITAL+profit)*100)/100;
 res.setHeader('Cache-Control','no-store');
-return res.status(200).json({success:true,wins,losses,total,winRate,initialCapital:INITIAL_CAPITAL,stake:STAKE,stakeChangedOn:'2026-11-22',previousStake:30,lateStake:LATE_STAKE,lateFromMinute:LATE_MINUTE,lossStreakStake:70,stakingStrategy:'BASE_50_AFTER_2_LOSSES_70_FROM_89_20',maxSignalMinute:MAX_SIGNAL_MINUTE,trackingFrom:'2026-10-27',profit,capital,today,latestDay,source:official?'OFFICIAL_RECAP_RECONCILED':'NEW_CYCLE_FROM_2026_10_27',officialRecap:official?{date:officialDay,wins:n(official.touches),losses:n(official.big_chances),winProfit:n(official.shots)/100,lossAmount:n(official.sot)/100,dayProfit:n(official.corners)/100,previousCapital:Math.round((officialCapital-n(official.corners)/100)*100)/100,closingCapital:officialCapital,postRecapProfit:Math.round(postOfficialProfit*100)/100,calculatedRawProfit:calculatedProfit}:null,bets});
+return res.status(200).json({success:true,wins,losses,total,winRate,initialCapital:INITIAL_CAPITAL,stake:STAKE,stakeChangedOn:'2026-11-22',previousStake:30,lateStake:LATE_STAKE,lateFromMinute:LATE_MINUTE,lossStreakStake:70,stakingStrategy:'BASE_50_AFTER_2_LOSSES_70_FROM_89_20',maxSignalMinute:MAX_SIGNAL_MINUTE,trackingFrom:monthStartDay,month:monthStartDay.slice(0,7),profit,capital,today,latestDay,source:official?'OFFICIAL_RECAP_RECONCILED':'NEW_CYCLE_FROM_2026_10_27',officialRecap:official?{date:officialDay,wins:n(official.touches),losses:n(official.big_chances),winProfit:n(official.shots)/100,lossAmount:n(official.sot)/100,dayProfit:n(official.corners)/100,previousCapital:Math.round((officialCapital-n(official.corners)/100)*100)/100,closingCapital:officialCapital,postRecapProfit:Math.round(postOfficialProfit*100)/100,calculatedRawProfit:calculatedProfit}:null,bets});
 }catch(error){return res.status(500).json({success:false,error:String(error?.message||error)})}};
