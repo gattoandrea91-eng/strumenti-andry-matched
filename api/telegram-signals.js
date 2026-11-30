@@ -66,7 +66,7 @@ async function latestDailyMarker(){const rows=await db('soccertrend_signals?matc
 async function dailyMarker(day){const rows=await db(`soccertrend_signals?match_id=eq.${encodeURIComponent('DAILY_REPORT_'+day)}&select=match_id,message_id,score&limit=1`)||[];return rows[0]||null}
 async function dailyRows(day){const start=zonedMidnightUtc(day).toISOString(),end=zonedMidnightUtc(nextDayString(day)).toISOString();return await db(`soccertrend_signals?select=*&created_at=gte.${encodeURIComponent(start)}&created_at=lt.${encodeURIComponent(end)}&signal_minute=lte.${MAX_SIGNAL_MINUTE}&limit=1000`)||[]}
 function romeDate(iso){return romeParts(new Date(iso)).date}
-async function cycleRows(day){const start=zonedMidnightUtc(day>='2026-11-21'?'2026-11-21':DAILY_TRACKING_START).toISOString(),end=zonedMidnightUtc(nextDayString(day)).toISOString();const rows=[];for(let offset=0;offset<10000;offset+=1000){const page=await db(`soccertrend_signals?select=match_id,created_at,message_id,score,market,signal_minute&created_at=gte.${encodeURIComponent(start)}&created_at=lt.${encodeURIComponent(end)}&signal_minute=lte.${MAX_SIGNAL_MINUTE}&order=created_at.asc,match_id.asc&limit=1000&offset=${offset}`)||[];rows.push(...page);if(page.length<1000)break}return rows}
+async function cycleRows(day){const cycleStart=day>='2026-12-01'?(day.slice(0,7)+'-01'):(day>='2026-11-21'?'2026-11-21':DAILY_TRACKING_START);const start=zonedMidnightUtc(cycleStart).toISOString(),end=zonedMidnightUtc(nextDayString(day)).toISOString();const rows=[];for(let offset=0;offset<10000;offset+=1000){const page=await db(`soccertrend_signals?select=match_id,created_at,message_id,score,market,signal_minute&created_at=gte.${encodeURIComponent(start)}&created_at=lt.${encodeURIComponent(end)}&signal_minute=lte.${MAX_SIGNAL_MINUTE}&order=created_at.asc,match_id.asc&limit=1000&offset=${offset}`)||[];rows.push(...page);if(page.length<1000)break}return rows}
 async function sendDailyReport(day,force=false,editExisting=false){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day<DAILY_TRACKING_START)throw Error('Invalid report day');
  const priorMarker=await dailyMarker(day);
@@ -75,7 +75,9 @@ async function sendDailyReport(day,force=false,editExisting=false){
  const stakeRows=await db('soccertrend_signals?market=eq.PROGRESSION_STAKE&select=match_id,corners&limit=1000')||[];
  const stakes=new Map(stakeRows.map(r=>[String(r.match_id).replace(/^STAKE_/,''),n(r.corners)/100]));
  const corrections=await db('soccertrend_signals?market=eq.OFFICIAL_RECAP&select=match_id,away,score,corners,touches,big_chances,shots,sot&order=created_at.desc&limit=1')||[];
- const official=corrections[0]||null,officialDay=official?String(official.away):'';
+ const monthStart=day.slice(0,7)+'-01';
+ const officialCandidate=corrections[0]||null;
+ const official=officialCandidate&&String(officialCandidate.away||'')>=monthStart?officialCandidate:null,officialDay=official?String(official.away):'';
  const finished=all.filter(r=>/^\d+$/.test(String(r.match_id))&&n(r.message_id)<0&&hasEntryQuote(r.score)&&entryQuote(r.score)>1)
    // Non considerare la WIN Marítimo-Nacional 27/11: gol già avvenuto al momento dell'avviso.
    .filter(r=>!(String(r.match_id)==='5887685'&&String(r.created_at||'').startsWith('2026-11-27')&&String(r.market||'')==='Over 2.5'))
