@@ -472,6 +472,9 @@ async function espnDetail(id,liveMinute){
     hasMomentum:false,hasShotmap:false,hasEvents:false};
 }
 module.exports=async(req,res)=>{try{
+  if(String(req.query?.bridgeTest||'')==='1'){
+    return require('../betmatrix-bridge-handler')(req,res);
+  }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
     try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
