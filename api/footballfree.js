@@ -300,12 +300,17 @@ async function espnDetail(id,liveMinute){
   const data=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
   const stats=espnStats(data);
   const minute=liveMinuteNumber(String(liveMinute||''))||0;
-  // No usable stats means no score and no alert. This is intentionally fail-closed.
-  if(!stats||!minute)return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',stats:{},statsSource:'NONE',recent15:{shots:0,shotsOnTarget:0,bigChances:0,xg:0},rtg:0,momentum:{latest:null,history:[],source:'UNAVAILABLE'},events:[],hasStats:false,hasFotmobStats:false,hasMomentum:false,hasShotmap:false,hasEvents:false};
-  return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,minute,minuteSource:'LIVE_LIST',stats,
-    statsSource:'ESPN',recent15:{shots:0,shotsOnTarget:0,bigChances:0,xg:0},rtg:calculateRtg(stats),momentum:{latest:null,history:[],source:'UNAVAILABLE'},events:[],hasStats:true,hasFotmobStats:false,hasMomentum:false,hasShotmap:false,hasEvents:false};
+  const availability={};
+  for(const key of ['totalShots','shotsOnTarget','corners','possession','touchesBox','bigChances'])
+    availability[key]=stats?.[key]?.available===true;
+  const hasStats=Object.values(availability).some(Boolean);
+  return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,
+    minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
+    stats:stats||{},statsAvailable:availability,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
+    recent15:null,signalEligible:false,rtg:null,
+    momentum:{latest:null,history:[],source:'UNAVAILABLE'},events:[],hasStats,hasFotmobStats:false,
+    hasMomentum:false,hasShotmap:false,hasEvents:false};
 }
-
 module.exports=async(req,res)=>{try{
   if(String(req.query.espnDiagnostics||'')==='1'){
     const event=String(req.query.event||'401932935').replace(/[^0-9]/g,'').slice(0,12);
