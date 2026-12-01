@@ -119,9 +119,12 @@ module.exports=async(req,res)=>{
       errors:Object.fromEntries(suffixes.map((s,i)=>[s,results[i].error||null]).filter(x=>x[1])),
       sourceShapes:{
         shots:{type:Array.isArray(shotmap.data)?'array':typeof shotmap.data,
-          keys:shotmap.data&&typeof shotmap.data==='object'?Object.keys(shotmap.data).slice(0,20):[]},
+          keys:shotmap.data&&typeof shotmap.data==='object'?Object.keys(shotmap.data).slice(0,20):[],
+          periods:(shotmap.data?.periods||[]).map(x=>({keys:Object.keys(x||{}).slice(0,12),
+            period:x?.period,shotsCount:(x?.shots||[]).length,itemsCount:(x?.items||[]).length,
+            sampleKeys:Object.keys((x?.shots||x?.items||[])[0]||{}).slice(0,15)}))},
         momentum:{type:Array.isArray(momentum.data)?'array':typeof momentum.data,
-          keys:momentum.data&&typeof momentum.data==='object'?Object.keys(momentum.data).slice(0,20):[]}},
+          keys:momentum.data&&typeof momentum.data==='object'?Object.keys(momentum.data).slice(0,20):[],pointCount:(momentum.data?.points||[]).length}},
       signalEligible:false,feedsBetMatrix:false});
   }catch(e){return res.status(503).json({success:false,error:'BRIDGE_UNAVAILABLE',details:String(e.message||e).slice(0,120)})}
 };
