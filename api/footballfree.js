@@ -328,6 +328,16 @@ async function espnDetail(id,liveMinute){
 }
 
 module.exports=async(req,res)=>{try{
+  if(String(req.query.providerCheck||'')==='1'){
+    try{
+      const data=await fotmobFetch(FOTMOB_BASE+'/matches?date='+todayYYYYMMDD());
+      return res.status(200).json({success:true,provider:'FOTMOB',accessible:true,leagues:Array.isArray(data?.leagues)?data.leagues.length:0});
+    }catch(error){
+      const message=String(error?.message||error);
+      const status=Number(message.match(/FotMob (\d{3})/)?.[1]||0);
+      return res.status(200).json({success:true,provider:'FOTMOB',accessible:false,status:status||null,errorType:status===401?'UNAUTHORIZED':status===403?'FORBIDDEN':status===429?'RATE_LIMITED':'UPSTREAM_ERROR'});
+    }
+  }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
     try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
