@@ -312,6 +312,14 @@ async function espnDetail(id,liveMinute){
     hasMomentum:false,hasShotmap:false,hasEvents:false};
 }
 module.exports=async(req,res)=>{try{
+  if(String(req.query.pitchShapeCheck||'')==='1'){
+    if(!process.env.PITCHAPI_KEY)return res.status(200).json({success:false,reason:'KEY_MISSING'});
+    const date=String(req.query.date||'2026-12-01').slice(0,10);
+    const response=await fetch('https://api.pitchapi.dev/v1/date/'+date+'?status=all',{headers:{'X-API-KEY':process.env.PITCHAPI_KEY,Accept:'application/json'},cache:'no-store'});
+    const body=await response.json();
+    const matches=body?.data?.matches||[];
+    return res.status(200).json({http:response.status,count:matches.length,sample:matches.slice(0,12).map(m=>({id:m.id,home:m.home_team?.name,away:m.away_team?.name,status:m.status,utcTime:m.start_time||m.start_date||m.kickoff||m.scheduled_at||m.utcTime,keys:Object.keys(m).slice(0,30)}))});
+  }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
     try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
