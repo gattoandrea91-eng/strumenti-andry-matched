@@ -318,7 +318,7 @@ module.exports=async(req,res)=>{try{
     const headers={'X-API-KEY':key,Accept:'application/json'};
     const date='2026-12-01';
     const checks=[];
-    const requests=['/v1/date/'+date+'?status=all','/v1/matches/m_B8x2K9/stats','/v1/matches/m_B8x2K9/live'];
+    const requests=['/v1/date/'+date+'?status=all','/v1/matches/m_0fzdVg/stats','/v1/matches/m_0fzdVg/live','/v1/matches/m_1XMwMe/stats'];
     for(const path of requests){
       const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),9000);
       try{
@@ -333,8 +333,8 @@ module.exports=async(req,res)=>{try{
           const matches=Array.isArray(data)?data:Array.isArray(data?.matches)?data.matches:[];
           safe.sample=matches.slice(0,5).map(x=>({id:x.id,status:x.status,home:x.home?.name||x.home_team?.name||x.home_team||null,away:x.away?.name||x.away_team?.name||x.away_team||null}));
         }
-        if(path.endsWith('/stats')&&response.ok)safe.statsTopKeys=Object.keys(data||{}).slice(0,40);
-        if(path.endsWith('/live')&&response.ok)safe.liveFlags={live:data?.live,stale:data?.stale,age_seconds:data?.age_seconds};
+        if(path.endsWith('/stats')&&response.ok){safe.statsTopKeys=Object.keys(data||{}).slice(0,40);safe.statisticsSample=JSON.stringify(data).slice(0,2600)}
+        if(path.endsWith('/live')&&response.ok){safe.liveFlags={live:data?.live,stale:data?.stale,age_seconds:data?.age_seconds};safe.liveSample=JSON.stringify(data).slice(0,1600)}
         checks.push(safe);
       }catch(error){checks.push({endpoint:path,error:String(error.name||error).slice(0,80)})}
       finally{clearTimeout(timer)}
