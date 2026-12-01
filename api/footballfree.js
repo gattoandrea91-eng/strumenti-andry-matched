@@ -312,6 +312,19 @@ async function espnDetail(id,liveMinute){
     hasMomentum:false,hasShotmap:false,hasEvents:false};
 }
 module.exports=async(req,res)=>{try{
+  if(String(req.query.statsNamesTest||'')==='1'){
+    const ids=['401932935','401936422','401880718'];
+    const results=[];
+    for(const id of ids){
+      try{
+        const data=await espnFetch('/all/summary?event='+id);
+        const teams=data?.boxscore?.teams||[];
+        results.push({id,teamStatNames:teams.map(team=>(team.statistics||[]).map(row=>({name:row.name,label:row.label,abbr:row.abbreviation}))),topKeys:Object.keys(data||{}),
+          interestingEventTypes:(data?.keyEvents||[]).slice(0,12).map(e=>({type:e.type?.text||e.type?.name||e.type,summary:e.text||e.shortText||''}))});
+      }catch(error){results.push({id,error:String(error.message||error)})}
+    }
+    return res.status(200).json({success:true,results});
+  }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
     try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
