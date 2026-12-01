@@ -361,15 +361,78 @@ async function pitchSupplement(espnMatch){
   if(!extra?.touchesBox&&!extra?.bigChances)return null;
   return {extra,matchId:chosen.id,ageSeconds:Number(age)};
 }
+
+const ESPN_SNAPSHOT_TABLE='soccertrend_espn_snapshots';
+async function snapshotRest(path,method='GET',body){
+  const key=process.env.SOCCERTREND_SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if(!key)return null;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5500);
+  try{
+    const res=await fetch((process.env.SUPABASE_URL||'https://aihwrkqfzhwedqdbxbxh.supabase.co')+
+      '/rest/v1/'+path,{method,signal:controller.signal,cache:'no-store',
+      headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',Prefer:'return=minimal'},
+      ...(body?{body:JSON.stringify(body)}:{})});
+    if(!res.ok)throw Error('Snapshot storage '+res.status);
+    return method==='GET'?await res.json():true;
+  }finally{clearTimeout(timer)}
+}
+function snapshotCounters(stats){
+  if(!['totalShots','shotsOnTarget','corners'].every(k=>stats?.[k]?.available===true))return null;
+  const read=(key,side)=>stats[key][side];
+  const values={shots_home:read('totalShots','home'),shots_away:read('totalShots','away'),
+    sot_home:read('shotsOnTarget','home'),sot_away:read('shotsOnTarget','away'),
+    corners_home:read('corners','home'),corners_away:read('corners','away')};
+  if(!Object.values(values).every(v=>Number.isInteger(v)&&v>=0))return null;
+  return values;
+}
+function recentPair(now,then,key){
+  const home=now[key+'_home']-then[key+'_home'],away=now[key+'_away']-then[key+'_away'];
+  return home<0||away<0?null:{home,away,total:home+away,available:true};
+}
+async function espnRecentSnapshot(matchId,minute,stats,live){
+  const current=snapshotCounters(stats);
+  if(!live||!current||!Number.isInteger(minute)||minute<1||minute>120)return null;
+  const now=Date.now();
+  const recentPath=ESPN_SNAPSHOT_TABLE+'?match_id=eq.'+encodeURIComponent(matchId)+
+    '&select=observed_minute,match_minute,shots_home,shots_away,sot_home,sot_away,corners_home,corners_away'+
+    '&order=observed_minute.desc&limit=50';
+  const rows=await snapshotRest(recentPath)||[];
+  const previous=rows[0]||null;
+  // Avoid repeated DB writes on each dashboard refresh.
+  if(!previous||now-Date.parse(previous.observed_minute)>=60000){
+    await snapshotRest(ESPN_SNAPSHOT_TABLE,'POST',{
+      match_id:matchId,observed_minute:new Date(now).toISOString(),
+      match_minute:minute,...current});
+  }
+  // 12–18 minutes on the match clock, and <=25 minutes wall clock, to avoid stale baselines.
+  const baseline=rows.filter(r=>{
+    const gameGap=minute-Number(r.match_minute);
+    const clockGap=(now-Date.parse(r.observed_minute))/60000;
+    return gameGap>=12&&gameGap<=18&&clockGap>=10&&clockGap<=25;
+  }).sort((a,b)=>Math.abs(minute-Number(a.match_minute)-15)-Math.abs(minute-Number(b.match_minute)-15)||
+    Math.abs((now-Date.parse(a.observed_minute))/60000-15)-Math.abs((now-Date.parse(b.observed_minute))/60000-15))[0];
+  if(!baseline)return null;
+  const shots=recentPair(current,baseline,'shots'),sot=recentPair(current,baseline,'sot'),corners=recentPair(current,baseline,'corners');
+  if(!shots||!sot||!corners||sot.total>shots.total)return null;
+  return {available:true,method:'ESPN_SNAPSHOT_DELTA',approximate:true,
+    fromMinute:Number(baseline.match_minute),toMinute:minute,shots:shots.total,shotsOnTarget:sot.total,
+    shotsByTeam:shots,shotsOnTargetByTeam:sot,cornersByTeam:corners,corners:corners.total,
+    bigChances:null,xg:null};
+}
 async function espnDetail(id,liveMinute){
   const parsed=espnId(id);if(!parsed)throw Error('ID ESPN non valido');
   const data=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
   const stats=espnStats(data);
   let supplemental=null;
+  let snapshotRecent=null;
   try{
     const listing=await espnList(todayYYYYMMDD());
     const match=listing.allMatches.find(x=>x.matchId===id);
     supplemental=await pitchSupplement(match);
+    const minuteForSnapshot=liveMinuteNumber(String(liveMinute||''))||0;
+    try{snapshotRecent=await espnRecentSnapshot(id,minuteForSnapshot,stats,
+      match?.started===true&&match?.finished!==true&&match?.cancelled!==true);}
+    catch(_snapshotError){/* Historical snapshots are optional, ESPN stats remain available */}
     if(stats&&supplemental?.extra){
       for(const field of ['touchesBox','bigChances'])
         if(supplemental.extra[field]?.available===true)stats[field]=supplemental.extra[field];
@@ -383,7 +446,7 @@ async function espnDetail(id,liveMinute){
   return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,
     minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
     stats:stats||{},statsAvailable:availability,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
-    recent15:null,signalEligible:false,rtg:null,
+    recent15:snapshotRecent,signalEligible:false,rtg:null,
     supplementalSource:supplemental?.extra?'PITCHAPI':null,
     supplementalAgeSeconds:supplemental?.ageSeconds??null,
     momentum:{latest:null,history:[],source:'UNAVAILABLE'},events:[],hasStats,hasFotmobStats:false,
