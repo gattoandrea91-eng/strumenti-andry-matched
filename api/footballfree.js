@@ -419,25 +419,44 @@ async function espnRecentSnapshot(matchId,minute,stats,live){
     shotsByTeam:shots,shotsOnTargetByTeam:sot,cornersByTeam:corners,corners:corners.total,
     bigChances:null,xg:null};
 }
+// Read-only collection: no Telegram signals and no betting records are modified.
+async function collectEspnSnapshots(list){
+  const active=(list?.liveMatches||[]).filter(m=>espnId(m.matchId)&&Number(m.minute)>0&&Number(m.minute)<=120);
+  const items=active.slice(0,14);
+  const results=await Promise.allSettled(items.map(async match=>{
+    const parsed=espnId(match.matchId);
+    const summary=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
+    const stats=espnStats(summary);
+    const recent=await espnRecentSnapshot(match.matchId,Number(match.minute),stats,true);
+    return {matchId:match.matchId,recentAvailable:recent?.available===true};
+  }));
+  return {scanned:items.length,recorded:results.filter(x=>x.status==='fulfilled').length,
+    recentReady:results.filter(x=>x.status==='fulfilled'&&x.value.recentAvailable).length,
+    errors:results.filter(x=>x.status==='rejected').length};
+}
 async function espnDetail(id,liveMinute){
   const parsed=espnId(id);if(!parsed)throw Error('ID ESPN non valido');
   const data=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
   const stats=espnStats(data);
   let supplemental=null;
   let snapshotRecent=null;
+  let liveMatch=null;
   try{
     const listing=await espnList(todayYYYYMMDD());
-    const match=listing.allMatches.find(x=>x.matchId===id);
-    supplemental=await pitchSupplement(match);
-    const minuteForSnapshot=liveMinuteNumber(String(liveMinute||''))||0;
-    try{snapshotRecent=await espnRecentSnapshot(id,minuteForSnapshot,stats,
-      match?.started===true&&match?.finished!==true&&match?.cancelled!==true);}
-    catch(_snapshotError){/* Historical snapshots are optional, ESPN stats remain available */}
+    liveMatch=listing.allMatches.find(x=>x.matchId===id)||null;
+  }catch(_error){/* ESPN details remain usable without scoreboard */}
+  const minuteForSnapshot=liveMinuteNumber(String(liveMinute||''))||0;
+  try{
+    snapshotRecent=await espnRecentSnapshot(id,minuteForSnapshot,stats,
+      liveMatch?.started===true&&liveMatch?.finished!==true&&liveMatch?.cancelled!==true);
+  }catch(_snapshotError){/* Snapshot collection is independent of PitchAPI */}
+  try{
+    supplemental=await pitchSupplement(liveMatch);
     if(stats&&supplemental?.extra){
       for(const field of ['touchesBox','bigChances'])
         if(supplemental.extra[field]?.available===true)stats[field]=supplemental.extra[field];
     }
-  }catch(_error){/* ESPN core stats remain usable even if PitchAPI fails */ }
+  }catch(_pitchError){/* ESPN core and snapshot stats unaffected by PitchAPI */}
   const minute=liveMinuteNumber(String(liveMinute||''))||0;
   const availability={};
   for(const key of ['totalShots','shotsOnTarget','corners','possession','touchesBox','bigChances'])
@@ -529,6 +548,13 @@ module.exports=async(req,res)=>{try{
   }
 
   const date=String(req.query.date||todayYYYYMMDD());
+  if(String(req.query.collectRecent||'')==='1'){
+    try{
+      const list=await espnList(date);
+      const collection=await collectEspnSnapshots(list);
+      return res.status(200).json({...list,collection});
+    }catch(error){return res.status(503).json({success:false,error:'Raccolta ESPN non disponibile',details:String(error.message||error)})}
+  }
   let data;
   try{data=await fotmobFetch(`${FOTMOB_BASE}/matches?date=${encodeURIComponent(date)}`)}
   catch(fotmobError){
