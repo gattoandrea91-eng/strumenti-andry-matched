@@ -117,6 +117,11 @@ module.exports=async(req,res)=>{
       momentum:{count:curve.length,points:curve},events:Array.isArray(eventRows)?eventRows.slice(0,100):[],
       recent15:recentFromShots(shots,minute),
       errors:Object.fromEntries(suffixes.map((s,i)=>[s,results[i].error||null]).filter(x=>x[1])),
+      sourceShapes:{
+        shots:{type:Array.isArray(shotmap.data)?'array':typeof shotmap.data,
+          keys:shotmap.data&&typeof shotmap.data==='object'?Object.keys(shotmap.data).slice(0,20):[]},
+        momentum:{type:Array.isArray(momentum.data)?'array':typeof momentum.data,
+          keys:momentum.data&&typeof momentum.data==='object'?Object.keys(momentum.data).slice(0,20):[]}},
       signalEligible:false,feedsBetMatrix:false});
   }catch(e){return res.status(503).json({success:false,error:'BRIDGE_UNAVAILABLE',details:String(e.message||e).slice(0,120)})}
 };
