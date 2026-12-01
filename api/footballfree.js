@@ -390,6 +390,17 @@ async function espnDetail(id,liveMinute){
     hasMomentum:false,hasShotmap:false,hasEvents:false};
 }
 module.exports=async(req,res)=>{try{
+  if(String(req.query.pitchMatchDiagnostics||'')==='1'){
+    const date=String(req.query.date||todayYYYYMMDD());
+    const espn=await espnList(date);
+    const pitch=await pitchSchedule(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8));
+    const normalize=normPitchName;
+    const matches=espn.liveMatches.slice(0,15).map(m=>{
+      const options=pitch.filter(p=>normalize(p.home_team?.name)===normalize(m.home)||normalize(p.away_team?.name)===normalize(m.away));
+      return {espn:m.home+' / '+m.away,espnTime:m.utcTime,pitchMatches:options.slice(0,3).map(p=>({id:p.id,home:p.home_team?.name,away:p.away_team?.name,time:p.time_utc,status:p.status}))};
+    });
+    return res.status(200).json({success:true,espnLive:espn.liveCount,pitchCount:pitch.length,pitchStatuses:pitch.reduce((a,m)=>(a[m.status]=(a[m.status]||0)+1,a),{}),matches});
+  }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
     try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
