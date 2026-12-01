@@ -55,7 +55,7 @@ async function matchFromEspn(id,headers){
   return matches.length===1?{id:matches[0].id,matchedTeams:home+' - '+away}:{error:'NO_UNIQUE_MATCH',candidateCount:matches.length};
 }
 function extractShots(raw){
-  const rows=Array.isArray(raw)?raw:raw?.shots||raw?.items||raw?.data||[];
+  const rows=Array.isArray(raw)?raw:Array.isArray(raw?.periods)?raw.periods.flatMap(p=>p.shots||[]):raw?.shots||raw?.items||raw?.data||[];
   if(!Array.isArray(rows))return [];
   return rows.slice(0,150).map(x=>({
     minute:number(x.minute??x.min??x.time?.minute),
