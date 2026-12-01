@@ -312,20 +312,6 @@ async function espnDetail(id,liveMinute){
     hasMomentum:false,hasShotmap:false,hasEvents:false};
 }
 module.exports=async(req,res)=>{try{
-  if(String(req.query.espnDiagnostics||'')==='1'){
-    const event=String(req.query.event||'401932935').replace(/[^0-9]/g,'').slice(0,12);
-    const leagues=['all','ger.dfb_pokal','eng.fa','eng.league_one'];
-    const results=[];
-    for(const league of leagues){
-      try{
-        const data=await espnFetch('/'+league+'/summary?event='+event);
-        const teams=data?.boxscore?.teams||[];
-        const statKeys=teams.map(t=>(t.statistics||[]).slice(0,25).map(x=>({name:x.name,label:x.label,abbreviation:x.abbreviation,value:x.displayValue??x.value})));
-        results.push({league,ok:true,teams:teams.length,statKeys,keys:Object.keys(data||{}).slice(0,20)});
-      }catch(error){results.push({league,error:String(error.message||error)})}
-    }
-    return res.status(200).json({success:true,event,results});
-  }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
     try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
