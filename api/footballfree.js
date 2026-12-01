@@ -312,23 +312,6 @@ async function espnDetail(id,liveMinute){
     hasMomentum:false,hasShotmap:false,hasEvents:false};
 }
 module.exports=async(req,res)=>{try{
-  if(String(req.query.sourceTest||'')==='1'){
-    const urls=[
-      'https://www.sofascore.com/api/v1/sport/football/scheduled-events/2026-12-01',
-      'https://api.sofascore.com/api/v1/sport/football/scheduled-events/2026-12-01',
-      'https://www.diretta.it/'
-    ];
-    const checks=[];
-    for(const url of urls){
-      const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6000);
-      try{
-        const r=await fetch(url,{headers:{Accept:'application/json,text/html;q=0.9'},signal:abort.signal,redirect:'manual'});
-        checks.push({domain:new URL(url).hostname,status:r.status,contentType:r.headers.get('content-type'),redirected:r.status>=300&&r.status<400,size:Number(r.headers.get('content-length')||0)});
-      }catch(e){checks.push({domain:new URL(url).hostname,error:e.name||'NETWORK_ERROR'})}
-      finally{clearTimeout(timer)}
-    }
-    return res.status(200).json({success:true,checks});
-  }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
     try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
