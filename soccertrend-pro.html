@@ -80,7 +80,7 @@ function renderDetail(){
   const m=selectedMatch,s=detail?.stats||{},min=minuteNum(m?.minute||detail?.minute);
   // Never confuse missing provider data with a 0-0 statistical reading.
   // ESPN fallback may provide score/time without usable shots or corners.
-  const metricsReady=detail?.hasStats===true && detail?.degraded!==true &&
+  const metricsReady=detail?.hasStats===true &&
     Number(s?.totalShots?.total)>0 &&
     Number(s?.shotsOnTarget?.total)>=0 &&
     Number(s?.corners?.total)>=0;
@@ -94,21 +94,14 @@ function renderDetail(){
     $('timelineFill').style.width=Math.min(100,min/90*100)+'%';
     $('stateValue').textContent='DATI NON DISPONIBILI';
     $('stateValue').style.color='var(--yellow)';
-    $('stateSub').textContent=detail?.hasStats?'Alcune statistiche disponibili; analisi RTG sospesa per dati incompleti.':'La fonte live fornisce risultato e minuto, ma non statistiche sufficienti per analizzare la partita.';
+    $('stateSub').textContent='La fonte live fornisce risultato e minuto, ma non statistiche sufficienti per analizzare la partita.';
     $('rtg').textContent='N/D';
     $('rtgTrend').innerHTML='<span>—</span><span>statistiche non disponibili</span>';
-    const real=(name)=>{const entry=s?.[name];return entry?.available===true||detail?.statsAvailable?.[name]===true};
-    const showPair=(key,name,suffix='')=>{
-      const entry=s?.[name],valid=real(name);
-      const h=valid?String(entry.home)+suffix:'N/D',a=valid?String(entry.away)+suffix:'N/D';
-      setPair(key+'Val',h,a);
-      setBar(key,valid?entry.home:0,valid?entry.away:0);
-    };
-    showPair('poss','possession','%');
-    const p=s?.possession;
-    $('possH').style.width=real('possession')?String(p.home)+'%':'0%';
-    $('possA').style.width=real('possession')?String(p.away)+'%':'0%';
-    for(const [key,name] of [['shots','totalShots'],['sot','shotsOnTarget'],['corners','corners'],['touches','touchesBox'],['big','bigChances']])showPair(key,name);
+    setPair('possVal','N/D','N/D');
+    $('possH').style.width='0%';$('possA').style.width='0%';
+    for(const key of ['shots','sot','corners','touches','big']){
+      setPair(key+'Val','N/D','N/D');setBar(key,0,0);
+    }
     for(const key of ['checkRtg','checkMinute','checkSot','checkPoss','checkMomentum'])setCheck(key,false);
     for(const key of ['rShotsH','rShotsA','rSotH','rSotA','rCornerH','rCornerA','rTouchH','rTouchA','rPossH','rPossA'])$(key).textContent='N/D';
     $('predTeam').textContent='Analisi sospesa';$('predPct').textContent='N/D';
@@ -117,11 +110,7 @@ function renderDetail(){
     renderRtgChart([]);
     renderMomentum([],m,'UNAVAILABLE');
     renderEvents([]);
-    const partialRows=[['Tiri', 'totalShots'],['Tiri in porta','shotsOnTarget'],['Corner','corners'],['Tocchi area','touchesBox'],['Possesso %','possession'],['Big chances','bigChances']];
-    $('keyGrid').innerHTML=partialRows.map(([label,key])=>{
-      const v=s?.[key],yes=real(key);
-      return '<div class="keyLine"><b>'+(yes?v.home:'N/D')+'</b><span>'+label+'</span><b>'+(yes?v.away:'N/D')+'</b></div>';
-    }).join('');
+    renderKeyStats({});
     return;
   }
   const rtg=totalRtg(s),hr=teamRtg(s,'home'),ar=teamRtg(s,'away'),history=saveSnapshot(selectedId,min,s,rtg),recent=recentShots(detail?.shotmap,min),delta=recentDelta(history,min);$('leagueTitle').textContent=m.league||'LIVE';$('homeTeam').textContent=m.home;$('awayTeam').textContent=m.away;$('score').textContent=`${m.homeGoals??0} : ${m.awayGoals??0}`;$('minute').textContent=(m.minute||detail?.minute||'LIVE');$('period').textContent=min<46?'1° TEMPO':'2° TEMPO';$('timelineFill').style.width=Math.min(100,min/90*100)+'%';$('rtg').textContent=rtg.toFixed(1);const possH=n(s?.possession?.home),possA=n(s?.possession?.away);setPair('possVal',possH+'%',possA+'%');$('possH').style.width=possH+'%';$('possA').style.width=possA+'%';const pairs=[['shots',s?.totalShots],['sot',s?.shotsOnTarget],['corners',s?.corners],['touches',s?.touchesBox],['big',s?.bigChances]];for(const [p,o] of pairs){setPair(p+'Val',n(o?.home),n(o?.away));setBar(p,n(o?.home),n(o?.away))}const old=history.length>1?history[Math.max(0,history.length-4)].rtg:rtg;const change=rtg-old;$('rtgTrend').innerHTML=`<span>${change>1?'↗':change<-1?'↘':'→'}</span><span>${change>1?'crescente':change<-1?'calo':'stabile'}</span>`;const side=hr>=ar?'home':'away',dominant=side==='home'?m.home:m.away,domPoss=side==='home'?possH:possA;const recentSot=(recent.hS+recent.aS+recent.uS);const validMinute=(min>=30&&min<=40)||(min>=55&&min<=83),momentumLatest=Number(detail?.momentum?.latest||0),momentumRecent=momentumSummary(detail?.momentum?.history||[],m),checks={rtg:rtg>=7,minute:validMinute,sot:recentSot>=2,poss:domPoss>=54,mom:Math.abs(momentumRecent.avg)>=1.2};setCheck('checkRtg',checks.rtg);setCheck('checkMinute',checks.minute);setCheck('checkSot',checks.sot);setCheck('checkPoss',checks.poss);setCheck('checkMomentum',checks.mom);const passed=Object.values(checks).filter(Boolean).length;$('stateValue').textContent=passed>=5?'MOLTO INTERESSANTE':passed>=4?'INTERESSANTE':passed>=3?'DA TENERE D’OCCHIO':'NORMALE';$('stateSub').textContent=passed>=4?'Pressione alta e condizioni favorevoli':'Servono più conferme';$('stateValue').style.color=passed>=4?'var(--green)':passed>=3?'var(--yellow)':'#aab6c2';$('rShotsH').textContent=recent.h||recent.u;$('rShotsA').textContent=recent.a;$('rSotH').textContent=recent.hS||recent.uS;$('rSotA').textContent=recent.aS;$('rCornerH').textContent=delta.cH;$('rCornerA').textContent=delta.cA;$('rTouchH').textContent=delta.tH;$('rTouchA').textContent=delta.tA;$('rPossH').textContent=possH+'%';$('rPossA').textContent=possA+'%';renderRtgChart(history);renderMomentum(detail?.momentum?.history||[],m,detail?.momentum?.source||'');renderEvents(detail?.events||[]);renderKeyStats(s);const powerH=hr+(possH>50?(possH-50)*.08:0),powerA=ar+(possA>50?(possA-50)*.08:0),tot=powerH+powerA||1,pct=Math.round(Math.max(powerH,powerA)/tot*100);$('predTeam').textContent=dominant;$('predPct').textContent=pct+'%';$('historyInfo').textContent=history.length+' rilevazioni'}
