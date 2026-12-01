@@ -96,6 +96,18 @@ if(detail?.degraded){
   $('stateSub').textContent='Dati ESPN verificati: pressione, tocchi area o grandi occasioni non completi.';
   for(const id of ['checkRtg','checkMinute','checkSot','checkPoss','checkMomentum'])setCheck(id,false);
   for(const id of ['rShotsH','rShotsA','rSotH','rSotA','rCornerH','rCornerA','rTouchH','rTouchA','rPossH','rPossA'])$(id).textContent='N/D';
+  const recent15=detail?.recent15;
+  if(recent15?.available===true&&recent15?.method==='ESPN_SNAPSHOT_DELTA'){
+    for(const [h,a,metric] of [
+      ['rShotsH','rShotsA',recent15.shotsByTeam],
+      ['rSotH','rSotA',recent15.shotsOnTargetByTeam],
+      ['rCornerH','rCornerA',recent15.cornersByTeam]
+    ]){
+      if(metric?.available===true){$(h).textContent=metric.home;$(a).textContent=metric.away;}
+    }
+    $('stateSub').textContent='ESPN: ultimi 15 minuti stimati da rilevazioni periodiche; altre statistiche non disponibili.';
+    $('historyInfo').textContent='Ultimi 15′ stimati da campioni ESPN';
+  }
   $('predTeam').textContent='Analisi sospesa';$('predPct').textContent='N/D';$('historyInfo').textContent='Dati statistici parziali';
   renderRtgChart([]);renderMomentum([],m,'UNAVAILABLE');
   const rows=[['Tiri','totalShots'],['Tiri in porta','shotsOnTarget'],['Corner','corners'],['Tocchi area','touchesBox'],['Possesso %','possession'],['Big chances','bigChances']];
