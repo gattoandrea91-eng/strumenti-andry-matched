@@ -268,6 +268,16 @@ async function espnList(date){
   if(!/^\d{8}$/.test(d))throw Error('Data ESPN non valida');
   const data=await espnFetch('/all/scoreboard?dates='+d+'&limit=500');
   const events=Array.isArray(data?.events)?data.events:[];
+  // The generic /all feed can omit per-event league identifiers; the ESPN
+  // match summary then gets requested as /all/summary and returns no stats.
+  // Resolve the Copa del Rey games through their actual league scoreboard.
+  const leagueByEvent=new Map();
+  try{
+    const copa=await espnFetch('/esp.copa_del_rey/scoreboard?dates='+d+'&limit=200');
+    for(const e of (Array.isArray(copa?.events)?copa.events:[])){
+      if(e?.id)leagueByEvent.set(String(e.id),'esp.copa_del_rey');
+    }
+  }catch(e){console.warn('ESPN Copa league lookup unavailable:',String(e?.message||e))}
   const matches=events.map(event=>{
     const competition=event.competitions?.[0]||{},status=competition.status||event.status||{};
     const competitors=competition.competitors||[],home=competitors.find(c=>c.homeAway==='home'),away=competitors.find(c=>c.homeAway==='away');
@@ -280,7 +290,7 @@ async function espnList(date){
         if(m){minute=String(Number(m[1])+Number(m[3]||0));break;}
       }
     }
-    const league=String(event.league?.slug||competition.league?.slug||'all').replace(/[^a-z0-9.]/gi,'')||'all';
+    const league=String(leagueByEvent.get(String(event.id))||event.league?.slug||competition.league?.slug||'all').replace(/[^a-z0-9.]/gi,'')||'all';
     return {matchId:'espn:'+league+':'+event.id,leagueId:league,league:event.league?.name||'',country:'',home:home?.team?.displayName||home?.team?.name||'',away:away?.team?.displayName||away?.team?.name||'',
       homeGoals:espnNum(home?.score),awayGoals:espnNum(away?.score),started:state==='in'||state==='post',finished:state==='post',cancelled:type.name==='STATUS_CANCELED',score:(home?.score??'')+'-'+(away?.score??''),minute,utcTime:event.date||null};
   }).filter(m=>m.home&&m.away&&m.matchId!=='espn:all:undefined');
