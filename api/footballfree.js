@@ -331,7 +331,7 @@ module.exports=async(req,res)=>{try{
           count:Array.isArray(data)?data.length:(Array.isArray(data?.matches)?data.matches.length:null)};
         if(path.includes('/date/')&&response.ok){
           const matches=Array.isArray(data)?data:Array.isArray(data?.matches)?data.matches:[];
-          safe.sample=matches.slice(0,5).map(x=>({id:x.id,status:x.status,home:x.home?.name||x.home_team?.name||x.home_team||null,away:x.away?.name||x.away_team?.name||x.away_team||null}));
+          safe.statusCounts=matches.reduce((a,x)=>(a[x.status]=(a[x.status]||0)+1,a),{});safe.liveCandidates=matches.filter(x=>['started','live','in_progress','half_time'].includes(String(x.status).toLowerCase())).slice(0,8).map(x=>({id:x.id,status:x.status}));safe.sample=matches.slice(0,5).map(x=>({id:x.id,status:x.status,home:x.home?.name||x.home_team?.name||x.home_team||null,away:x.away?.name||x.away_team?.name||x.away_team||null}));
         }
         if(path.endsWith('/stats')&&response.ok){safe.statsTopKeys=Object.keys(data||{}).slice(0,40);safe.metricMatches=(data?.periods||[]).map(period=>({period:period.period,matches:(period.groups||[]).flatMap(g=>(g.items||[]).filter(i=>/touch|chance|shot|corner|possession|xg/i.test(String(i.key)+' '+String(i.title))).map(i=>({title:i.title,key:i.key,home:i.home,away:i.away})))}));safe.groupNames=(data?.periods||[]).map(p=>({period:p.period,names:(p.groups||[]).map(g=>g.group_name)}))}
         if(path.endsWith('/live')&&response.ok){safe.liveFlags={live:data?.live,stale:data?.stale,age_seconds:data?.age_seconds};safe.liveSample=JSON.stringify(data).slice(0,1600)}
