@@ -394,7 +394,7 @@ module.exports=async(req,res)=>{try{
     const base=process.env.SOCCERTREND_22PLAY_BRIDGE_URL;
     if(!base)return res.status(200).json({configured:false});
     try{
-      const url=new URL(base);if(url.protocol!=='https:')return res.status(200).json({configured:true,health:'HTTPS_REQUIRED'});
+      const url=new URL(base);if(!['http:','https:'].includes(url.protocol))return res.status(200).json({configured:true,health:'INVALID_PROTOCOL'});
       const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6000);
       try{
         const response=await fetch(url.origin+'/health',{signal:abort.signal,cache:'no-store'});
