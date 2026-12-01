@@ -80,7 +80,7 @@ function renderDetail(){
   const m=selectedMatch,s=detail?.stats||{},min=minuteNum(m?.minute||detail?.minute);
   // Never confuse missing provider data with a 0-0 statistical reading.
   // ESPN fallback may provide score/time without usable shots or corners.
-  const metricsReady=detail?.hasStats===true &&
+  const metricsReady=detail?.hasStats===true && detail?.degraded!==true &&
     Number(s?.totalShots?.total)>0 &&
     Number(s?.shotsOnTarget?.total)>=0 &&
     Number(s?.corners?.total)>=0;
@@ -94,7 +94,7 @@ function renderDetail(){
     $('timelineFill').style.width=Math.min(100,min/90*100)+'%';
     $('stateValue').textContent='DATI NON DISPONIBILI';
     $('stateValue').style.color='var(--yellow)';
-    $('stateSub').textContent='La fonte live fornisce risultato e minuto, ma non statistiche sufficienti per analizzare la partita.';
+    $('stateSub').textContent=detail?.hasStats?'Alcune statistiche disponibili; analisi RTG sospesa per dati incompleti.':'La fonte live fornisce risultato e minuto, ma non statistiche sufficienti per analizzare la partita.';
     $('rtg').textContent='N/D';
     $('rtgTrend').innerHTML='<span>—</span><span>statistiche non disponibili</span>';
     const real=(name)=>{const entry=s?.[name];return entry?.available===true||detail?.statsAvailable?.[name]===true};
