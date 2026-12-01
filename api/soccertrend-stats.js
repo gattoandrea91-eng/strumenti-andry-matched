@@ -47,6 +47,11 @@ const monthStartUtc=romeMidnightUtc(monthStartDay);
 const signals=await dbPages(`soccertrend_signals?message_id=lt.0&created_at=gte.${encodeURIComponent(monthStartUtc)}&signal_minute=lte.${MAX_SIGNAL_MINUTE}&select=score,signal_minute,match_id,home,away,market,created_at&order=created_at.asc`);
 const savedStakes=await dbPages('soccertrend_signals?market=eq.PROGRESSION_STAKE&select=match_id,corners&order=created_at.asc');
 const officialRows=await db('soccertrend_signals?market=eq.OFFICIAL_RECAP&select=match_id,away,score,corners,touches,big_chances,shots,sot&order=created_at.desc&limit=1')||[];
+// The monthly ledger resets wins/losses and profit, but total bankroll carries forward.
+const previousClosingRows=await db('soccertrend_signals?market=eq.DAILY_REPORT&away=lt.'+encodeURIComponent(monthStartDay)+'&select=away,score&order=away.desc&limit=1')||[];
+const previousClosingRow=previousClosingRows[0]||null;
+const previousClosingCapital=previousClosingRow&&Number.isFinite(Number(previousClosingRow.score))
+  ? Math.round(Number(previousClosingRow.score))/100 : INITIAL_CAPITAL;
 const officialCandidate=officialRows[0]||null;
 const official=officialCandidate&&String(officialCandidate.away||'')>=monthStartDay?officialCandidate:null;
 const officialDay=official?String(official.away||''):'';
@@ -88,7 +93,8 @@ const todayRome=romeDate(new Date().toISOString());
 const today=daily.find(d=>d.date===todayRome)||{date:todayRome,wins:0,losses:0,winProfit:0,lossAmount:0,profit:0};
 const total=wins+losses;
 const winRate=total?Math.round((wins/total)*1000)/10:0;
-const capital=Math.round((INITIAL_CAPITAL+profit)*100)/100;
+const monthlyCapital=Math.round((INITIAL_CAPITAL+profit)*100)/100;
+const capital=Math.round((previousClosingCapital+profit)*100)/100;
 res.setHeader('Cache-Control','no-store');
-return res.status(200).json({success:true,wins,losses,total,winRate,initialCapital:INITIAL_CAPITAL,stake:STAKE,stakeChangedOn:'2026-11-22',previousStake:30,lateStake:LATE_STAKE,lateFromMinute:LATE_MINUTE,lossStreakStake:70,stakingStrategy:'BASE_50_AFTER_2_LOSSES_70_FROM_89_20',maxSignalMinute:MAX_SIGNAL_MINUTE,trackingFrom:monthStartDay,month:monthStartDay.slice(0,7),profit,capital,today,latestDay,source:official?'OFFICIAL_RECAP_RECONCILED':'NEW_CYCLE_FROM_2026_10_27',officialRecap:official?{date:officialDay,wins:n(official.touches),losses:n(official.big_chances),winProfit:n(official.shots)/100,lossAmount:n(official.sot)/100,dayProfit:n(official.corners)/100,previousCapital:Math.round((officialCapital-n(official.corners)/100)*100)/100,closingCapital:officialCapital,postRecapProfit:Math.round(postOfficialProfit*100)/100,calculatedRawProfit:calculatedProfit}:null,bets});
+return res.status(200).json({success:true,wins,losses,total,winRate,initialCapital:INITIAL_CAPITAL,stake:STAKE,stakeChangedOn:'2026-11-22',previousStake:30,lateStake:LATE_STAKE,lateFromMinute:LATE_MINUTE,lossStreakStake:70,stakingStrategy:'BASE_50_AFTER_2_LOSSES_70_FROM_89_20',maxSignalMinute:MAX_SIGNAL_MINUTE,trackingFrom:monthStartDay,month:monthStartDay.slice(0,7),profit,capital,monthlyCapital,previousClosingCapital,previousClosingDay:previousClosingRow?.away||null,today,latestDay,source:official?'OFFICIAL_RECAP_RECONCILED':'NEW_CYCLE_FROM_2026_10_27',officialRecap:official?{date:officialDay,wins:n(official.touches),losses:n(official.big_chances),winProfit:n(official.shots)/100,lossAmount:n(official.sot)/100,dayProfit:n(official.corners)/100,previousCapital:Math.round((officialCapital-n(official.corners)/100)*100)/100,closingCapital:officialCapital,postRecapProfit:Math.round(postOfficialProfit*100)/100,calculatedRawProfit:calculatedProfit}:null,bets});
 }catch(error){return res.status(500).json({success:false,error:String(error?.message||error)})}};
