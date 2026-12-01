@@ -247,21 +247,32 @@ function espnNum(v){if(v===null||v===undefined)return null;const t=String(v).rep
 function espnStats(summary){
   const sides=summary?.boxscore?.teams;
   if(!Array.isArray(sides)||sides.length<2)return null;
-  const make=(key,aliases)=>{
-    const get=side=>{const stat=(side.statistics||[]).find(x=>aliases.includes(String(x.name||x.abbreviation||'').toLowerCase().replace(/[^a-z0-9]/g,'')));return stat?espnNum(stat.displayValue??stat.value):null};
-    const byHome=sides.find(x=>x.homeAway==='home')||sides[0],byAway=sides.find(x=>x.homeAway==='away')||sides[1];
-    const home=get(byHome),away=get(byAway);return {home:home??0,away:away??0,total:(home??0)+(away??0),available:home!==null&&away!==null};
-  };
-  const totalShots=make('totalShots',['totalshots','shots','totalshotattempts','shotattempts']);
-  const shotsOnTarget=make('shotsOnTarget',['shotsontarget','shotsongoal','shotongoal']);
-  const corners=make('corners',['cornerkicks','corners','corner']);
-  // Require all three independent real stats: do not estimate or fabricate missing numbers.
-  if(!totalShots.available||!shotsOnTarget.available||!corners.available)return null;
-  const possession=make('possession',['possession','possessionpercentage']);
-  const touchesBox=make('touchesBox',['touchesinoppositionbox','touchesinbox','touchesoppbox']);
-  const bigChances=make('bigChances',['bigchances','bigchancescreated']);
-  return {totalShots,shotsOnTarget,corners,possession,touchesBox,bigChances,
-    shotsOffTarget:{home:Math.max(0,totalShots.home-shotsOnTarget.home),away:Math.max(0,totalShots.away-shotsOnTarget.away),total:Math.max(0,totalShots.total-shotsOnTarget.total)}};
+  const normalized=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const homeSide=sides.find(x=>x.homeAway==='home')||sides[0];
+  const awaySide=sides.find(x=>x.homeAway==='away')||sides[1];
+  function read(side,names){
+    const row=(side.statistics||[]).find(x=>
+      [x.name,x.abbreviation,x.label,x.displayName].some(k=>names.includes(normalized(k))));
+    if(!row)return null;
+    return espnNum(row.displayValue??row.value??row.stat??null);
+  }
+  function metric(names){
+    const home=read(homeSide,names),away=read(awaySide,names);
+    return {home,away,total:home!==null&&away!==null?home+away:null,available:home!==null&&away!==null};
+  }
+  const totalShots=metric(['totalshots','shots','totalshotattempts','shotattempts']);
+  const shotsOnTarget=metric(['shotsontarget','shotsongoal','shotongoal','sog']);
+  const corners=metric(['cornerkicks','corners','corner']);
+  const possession=metric(['possession','possessionpercentage','ballpossession']);
+  const touchesBox=metric(['touchesinoppositionbox','touchesinbox','touchesoppbox']);
+  const bigChances=metric(['bigchances','bigchancescreated']);
+  const shotsOffTarget={home:totalShots.available&&shotsOnTarget.available?Math.max(0,totalShots.home-shotsOnTarget.home):null,
+    away:totalShots.available&&shotsOnTarget.available?Math.max(0,totalShots.away-shotsOnTarget.away):null};
+  shotsOffTarget.total=shotsOffTarget.home!==null&&shotsOffTarget.away!==null?shotsOffTarget.home+shotsOffTarget.away:null;
+  shotsOffTarget.available=shotsOffTarget.total!==null;
+  const available={totalShots:totalShots.available,shotsOnTarget:shotsOnTarget.available,corners:corners.available,
+    possession:possession.available,touchesBox:touchesBox.available,bigChances:bigChances.available};
+  return {totalShots,shotsOnTarget,corners,possession,touchesBox,bigChances,shotsOffTarget,available};
 }
 async function espnList(date){
   const d=String(date||todayYYYYMMDD());
@@ -299,13 +310,21 @@ async function espnList(date){
 }
 async function espnDetail(id,liveMinute){
   const parsed=espnId(id);if(!parsed)throw Error('ID ESPN non valido');
-  const data=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
-  const stats=espnStats(data);
+  const summary=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
+  const stats=espnStats(summary);
   const minute=liveMinuteNumber(String(liveMinute||''))||0;
-  // No usable stats means no score and no alert. This is intentionally fail-closed.
-  if(!stats||!minute)return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',stats:{},statsSource:'NONE',recent15:{shots:0,shotsOnTarget:0,bigChances:0,xg:0},rtg:0,momentum:{latest:null,history:[],source:'UNAVAILABLE'},events:[],hasStats:false,hasFotmobStats:false,hasMomentum:false,hasShotmap:false,hasEvents:false};
-  return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,minute,minuteSource:'LIVE_LIST',stats,
-    statsSource:'ESPN',recent15:{shots:0,shotsOnTarget:0,bigChances:0,xg:0},rtg:calculateRtg(stats),momentum:{latest:null,history:[],source:'UNAVAILABLE'},events:[],hasStats:true,hasFotmobStats:false,hasMomentum:false,hasShotmap:false,hasEvents:false};
+  const available=stats?.available||{};
+  const hasStats=Object.values(available).some(Boolean);
+  const complete=Boolean(available.totalShots&&available.shotsOnTarget&&available.corners&&
+    available.touchesBox&&available.bigChances);
+  // ESPN can be useful for visual statistics; it does not provide verified
+  // recent-15-minute pressure, so do not qualify it for automated signals.
+  return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,
+    minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
+    stats:stats||{},statsAvailable:available,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
+    recent15:null,signalEligible:false,statsComplete:complete,
+    rtg:null,momentum:{latest:null,history:[],source:'UNAVAILABLE'},
+    events:[],hasStats,hasFotmobStats:false,hasMomentum:false,hasShotmap:false,hasEvents:false};
 }
 
 module.exports=async(req,res)=>{try{
