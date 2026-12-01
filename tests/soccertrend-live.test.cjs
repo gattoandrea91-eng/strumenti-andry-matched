@@ -259,3 +259,69 @@ test('frontend ignores a detail response from a previously selected match', asyn
   await old;
   assert.deepEqual(JSON.parse(JSON.stringify(renders)), [['first', null], ['second', null], ['second', 'second']]);
 });
+
+test('FotMob shows real big chances, box touches and pressure; missing provider fields stay unavailable', async t => {
+  const fullStats = [
+    { key: 'total_shots', stats: [8, 12] }, { key: 'ShotsOnTarget', stats: [2, 4] },
+    { key: 'corners', stats: [2, 4] }, { key: 'BallPossession', stats: ['35%', '65%'] },
+    { key: 'big_chance_missed_title', stats: [5, 6] },
+    { key: 'big_chance', stats: [0, 3] }, { key: 'touches_opp_box', stats: [7, 23] }
+  ];
+  let stats = fullStats;
+  let momentum = [{ minute: 50, value: -1.5 }, { minute: 51, value: 0 }, { minute: 52, value: null }];
+  t.mock.method(globalThis, 'fetch', input => {
+    assert.equal(new URL(input).hostname, 'www.fotmob.com');
+    return Response.json({ content: { stats, momentum, shotmap: { shots: [{ min: 53, expectedGoals: .8 }] } } });
+  });
+  const result = await request(football, { matchId: '123', liveMinute: '53' });
+  assert.equal(result.body.stats.bigChances.total, 3);
+  assert.equal(result.body.stats.touchesBox.total, 30);
+  assert.ok(result.body.rtg > 0);
+  assert.equal(result.body.recent15.bigChances, 0);
+  assert.deepEqual(result.body.momentum.history, [{ minute: 50, value: -1.5 }, { minute: 51, value: 0 }]);
+  assert.equal(result.body.momentum.source, 'FOTMOB');
+  stats = fullStats.slice(0, -2);
+  momentum = [{ minute: 52, value: null }];
+  const incomplete = await request(football, { matchId: '123', liveMinute: '53' });
+  assert.equal(incomplete.body.stats.bigChances.home, null);
+  assert.equal(incomplete.body.stats.touchesBox.total, null);
+  assert.equal(incomplete.body.rtg, null);
+  assert.equal(incomplete.body.signalEligible, false);
+  assert.equal(incomplete.body.hasMomentum, false);
+});
+
+test('visible cards and a distinct ESPN chart retain one measured score per minute', async t => {
+  t.mock.method(globalThis, 'fetch', feedMock());
+  const { body } = await request(football, { matchId });
+  const html = fs.readFileSync(require.resolve('../soccertrend-pro.html'), 'utf8');
+  assert.match(html, /class="metric"><div class="metricLabel">Tocchi area/);
+  assert.match(html, /class="metric"><div class="metricLabel">Big chances/);
+  const source = html.match(/<script>([\s\S]*?)<\/script>/)[1].split("$('refreshBtn').onclick")[0];
+  const nodes = new Map(), storage = new Map(), charts = [];
+  const context = vm.createContext({
+    detailData: body, charts,
+    document: { getElementById(id) {
+      if (!nodes.has(id)) nodes.set(id, { style: {}, classList: { toggle() {} } });
+      return nodes.get(id);
+    } },
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }
+  });
+  vm.runInContext(source + `
+    renderRtgChart = (points, scale) => charts.push({points,scale});
+    renderMomentum = () => {};
+    selectedId = detailData.matchId;
+    selectedMatch = {matchId:selectedId,home:'Extremadura',away:'Betis'};
+    detail = detailData;
+    renderDetail();
+    detail = {...detail,overScore:{...detail.overScore,score:86}};
+    renderDetail();
+    detail = {...detail,minute:64,overScore:{...detail.overScore,score:85}};
+    renderDetail();
+  `, context);
+  assert.equal(nodes.get('rtgChartTitle').textContent, 'OVER SCORE PROVVISORIO — ANDAMENTO');
+  assert.match(nodes.get('touchesVal').innerHTML, /N\/D/);
+  assert.match(nodes.get('bigVal').innerHTML, /N\/D/);
+  assert.deepEqual(JSON.parse(JSON.stringify(charts.at(-1).points.map(p => [p.minute, p.rtg]))), [[63, 86], [64, 85]]);
+  assert.equal(charts.at(-1).scale, 100);
+  assert.equal(storage.size, 1);
+});
