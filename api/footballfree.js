@@ -390,22 +390,6 @@ async function espnDetail(id,liveMinute){
     hasMomentum:false,hasShotmap:false,hasEvents:false};
 }
 module.exports=async(req,res)=>{try{
-  if(String(req.query.bridgeHealthCheck||'')==='1'){
-    const base=process.env.SOCCERTREND_22PLAY_BRIDGE_URL;
-    if(!base)return res.status(200).json({configured:false});
-    try{
-      const url=new URL(base);if(!['http:','https:'].includes(url.protocol))return res.status(200).json({configured:true,health:'INVALID_PROTOCOL'});
-      const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6000);
-      try{
-        const response=await fetch(url.origin+'/health',{signal:abort.signal,cache:'no-store'});
-        let body=await response.text();
-        let data={};try{data=JSON.parse(body)}catch{}
-        return res.status(200).json({configured:true,httpStatus:response.status,
-          health:response.ok?'REACHABLE':'HTTP_ERROR',
-          service:String(data?.service||data?.status||'').slice(0,30)});
-      }finally{clearTimeout(timer)}
-    }catch(error){return res.status(200).json({configured:true,health:'UNREACHABLE',reason:String(error.name||'').slice(0,30)})}
-  }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
     try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
