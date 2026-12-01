@@ -97,8 +97,21 @@ if(detail?.degraded){
   $('stateSub').textContent='Dati ESPN verificati: pressione, tocchi area o grandi occasioni non completi.';
   for(const id of ['checkRtg','checkMinute','checkSot','checkPoss','checkMomentum'])setCheck(id,false);
   for(const id of ['rShotsH','rShotsA','rSotH','rSotA','rCornerH','rCornerA','rTouchH','rTouchA','rPossH','rPossA'])$(id).textContent='N/D';
+  const bridgeShots=detail?.bridgeLive===true&&Array.isArray(detail?.shotmap?.shots)?detail.shotmap.shots:null;
   const recent15=detail?.recent15;
-  if(recent15?.available===true&&recent15?.method==='ESPN_SNAPSHOT_DELTA'){
+  if(bridgeShots&&bridgeShots.length&&min>0){
+    const from=Math.max(0,min-15);
+    const windowShots=bridgeShots.filter(x=>x.minute>from&&x.minute<=min);
+    const shotMetric=side=>windowShots.filter(x=>x.teamSide===side);
+    const home=shotMetric('home'),away=shotMetric('away');
+    $('rShotsH').textContent=home.length;$('rShotsA').textContent=away.length;
+    if(windowShots.every(x=>typeof x.isOnTarget==='boolean')){
+      $('rSotH').textContent=home.filter(x=>x.isOnTarget).length;
+      $('rSotA').textContent=away.filter(x=>x.isOnTarget).length;
+    }
+    $('stateSub').textContent='Bridge PitchAPI live: tiri recenti da shotmap. Analisi automatica ancora sospesa.';
+    $('historyInfo').textContent='Shotmap live PitchAPI • altri dati parziali';
+  } else if(recent15?.available===true&&recent15?.method==='ESPN_SNAPSHOT_DELTA'){
     for(const [h,a,metric] of [
       ['rShotsH','rShotsA',recent15.shotsByTeam],
       ['rSotH','rSotA',recent15.shotsOnTargetByTeam],
@@ -109,8 +122,11 @@ if(detail?.degraded){
     $('stateSub').textContent='ESPN: ultimi 15 minuti stimati da rilevazioni periodiche; altre statistiche non disponibili.';
     $('historyInfo').textContent='Ultimi 15′ stimati da campioni ESPN';
   }
-  $('predTeam').textContent='Analisi sospesa';$('predPct').textContent='N/D';$('historyInfo').textContent=recent15?.available===true?'Ultimi 15′ stimati da campioni ESPN':'Ultimi 15′: raccolta dati in corso';
-  renderRtgChart([]);renderMomentum([],m,'UNAVAILABLE');
+  $('predTeam').textContent='Analisi sospesa';$('predPct').textContent='N/D';
+  if(!bridgeShots?.length)$('historyInfo').textContent=recent15?.available===true?'Ultimi 15′ stimati da campioni ESPN':'Ultimi 15′: raccolta dati in corso';
+  renderRtgChart([]);
+  renderMomentum(detail?.bridgeLive===true?detail?.momentum?.history||[]:[],m,
+    detail?.bridgeLive===true?'PITCHAPI_LIVE':'UNAVAILABLE');
   const rows=[['Tiri','totalShots'],['Tiri in porta','shotsOnTarget'],['Corner','corners'],['Tocchi area','touchesBox'],['Possesso %','possession'],['Big chances','bigChances']];
   $('keyGrid').innerHTML=rows.map(([name,key])=>'<div class="keyLine"><b>'+(valid(key)?s[key].home:'N/D')+'</b><span>'+name+'</span><b>'+(valid(key)?s[key].away:'N/D')+'</b></div>').join('');
 }
