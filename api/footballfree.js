@@ -312,49 +312,6 @@ async function espnDetail(id,liveMinute){
     hasMomentum:false,hasShotmap:false,hasEvents:false};
 }
 module.exports=async(req,res)=>{try{
-  if(String(req.query.pitchTest||'')==='1'){
-    const key=process.env.PITCHAPI_KEY;
-    if(!key)return res.status(200).json({success:false,reason:'KEY_NOT_CONFIGURED'});
-    const headers={'X-API-KEY':key,Accept:'application/json'};
-    const date='2026-12-01';
-    const checks=[];
-    const requests=['/v1/date/'+date+'?status=all','/v1/matches/m_0fzdVg/stats','/v1/matches/m_0fzdVg/live','/v1/matches/m_1XMwMe/stats'];
-    for(const path of requests){
-      const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),9000);
-      try{
-        const response=await fetch('https://api.pitchapi.dev'+path,{headers,signal:abort.signal,cache:'no-store'});
-        const raw=await response.text();let json={};try{json=JSON.parse(raw)}catch{};
-        const data=json?.data;
-        const safe={endpoint:path,status:response.status,success:response.ok,errorCode:json?.error?.code||null,
-          dataType:Array.isArray(data)?'array':typeof data,
-          keys:data&&typeof data==='object'?Object.keys(data).slice(0,30):[],
-          count:Array.isArray(data)?data.length:(Array.isArray(data?.matches)?data.matches.length:null)};
-        if(path.includes('/date/')&&response.ok){
-          const matches=Array.isArray(data)?data:Array.isArray(data?.matches)?data.matches:[];
-          safe.statusCounts=matches.reduce((a,x)=>(a[x.status]=(a[x.status]||0)+1,a),{});safe.liveCandidates=matches.filter(x=>['started','live','in_progress','half_time'].includes(String(x.status).toLowerCase())).slice(0,8).map(x=>({id:x.id,status:x.status}));safe.sample=matches.slice(0,5).map(x=>({id:x.id,status:x.status,home:x.home?.name||x.home_team?.name||x.home_team||null,away:x.away?.name||x.away_team?.name||x.away_team||null}));
-        }
-        if(path.endsWith('/stats')&&response.ok){safe.statsTopKeys=Object.keys(data||{}).slice(0,40);safe.metricMatches=(data?.periods||[]).map(period=>({period:period.period,matches:(period.groups||[]).flatMap(g=>(g.items||[]).filter(i=>/touch|chance|shot|corner|possession|xg/i.test(String(i.key)+' '+String(i.title))).map(i=>({title:i.title,key:i.key,home:i.home,away:i.away})))}));safe.groupNames=(data?.periods||[]).map(p=>({period:p.period,names:(p.groups||[]).map(g=>g.group_name)}))}
-        if(path.endsWith('/live')&&response.ok){safe.liveFlags={live:data?.live,stale:data?.stale,age_seconds:data?.age_seconds};safe.liveSample=JSON.stringify(data).slice(0,1600)}
-        checks.push(safe);
-      }catch(error){checks.push({endpoint:path,error:String(error.name||error).slice(0,80)})}
-      finally{clearTimeout(timer)}
-    }
-    return res.status(200).json({success:true,checks});
-  }
-  if(String(req.query.espnDiagnostics||'')==='1'){
-    const event=String(req.query.event||'401932935').replace(/[^0-9]/g,'').slice(0,12);
-    const leagues=['all','ger.dfb_pokal','eng.fa','eng.league_one'];
-    const results=[];
-    for(const league of leagues){
-      try{
-        const data=await espnFetch('/'+league+'/summary?event='+event);
-        const teams=data?.boxscore?.teams||[];
-        const statKeys=teams.map(t=>(t.statistics||[]).slice(0,25).map(x=>({name:x.name,label:x.label,abbreviation:x.abbreviation,value:x.displayValue??x.value})));
-        results.push({league,ok:true,teams:teams.length,statKeys,keys:Object.keys(data||{}).slice(0,20)});
-      }catch(error){results.push({league,error:String(error.message||error)})}
-    }
-    return res.status(200).json({success:true,event,results});
-  }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
     try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
