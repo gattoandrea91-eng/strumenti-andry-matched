@@ -1,4 +1,4 @@
-const { isEspnId, isMatchRow, pitchCandidate, attackingBonus } = require('../lib/soccertrend-signal');
+const { isEspnId, isLfaId, lfaCandidate, isMatchRow, pitchCandidate, attackingBonus } = require('../lib/soccertrend-signal');
 const QUALIFIED_OFFSET=1000000000;
 const MAX_SIGNAL_MINUTE=99; // includes stoppage-time opportunities
 const TELEGRAM_THRESHOLD=84;
@@ -31,7 +31,7 @@ function euro(v){const x=Number(v)||0;return x.toLocaleString('it-IT',{style:'cu
 function calculateScore(minute,stats,hg,ag,recent15={}){
   const readTotal=key=>n(stats?.[key]?.total??(n(stats?.[key]?.home)+n(stats?.[key]?.away)));
   const corners=readTotal('corners'),shots=readTotal('totalShots'),sot=readTotal('shotsOnTarget');
-  const recentAvailable=recent15?.available===true&&['ESPN_SNAPSHOT_DELTA','PITCHAPI_SHOT_EVENTS','VERIFIED_COUNTER_WINDOW','MEASURED_ATTACKING_WINDOW'].includes(recent15?.method);
+  const recentAvailable=recent15?.available===true&&['ESPN_SNAPSHOT_DELTA','PITCHAPI_SHOT_EVENTS','VERIFIED_COUNTER_WINDOW','MEASURED_ATTACKING_WINDOW','LFA_SNAPSHOT_DELTA'].includes(recent15?.method);
   const recentShots=recentAvailable?n(recent15.shots):0;
   const recentSot=recentAvailable?n(recent15.shotsOnTarget):0;
   const recentCorners=recentAvailable?n(recent15.corners):0;
@@ -64,7 +64,8 @@ function telegramConfig(){const token=process.env.TELEGRAM_BOT_TOKEN,chatId=proc
 async function telegramSend(text){const{token,chatId}=telegramConfig(),r=await fetch(`https://api.telegram.org/bot${token}/sendMessage`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,text,parse_mode:'HTML',disable_web_page_preview:true})}),d=await r.json();if(!r.ok||!d.ok)throw new Error(`Telegram: ${JSON.stringify(d).slice(0,500)}`);return d.result}
 async function telegramEdit(messageId,text){const{token,chatId}=telegramConfig(),r=await fetch(`https://api.telegram.org/bot${token}/editMessageText`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message_id:messageId,text,parse_mode:'HTML',disable_web_page_preview:true,reply_markup:{inline_keyboard:[]}})}),d=await r.json();if((r.status===400||d?.error_code===400)&&String(d?.description||'').toLowerCase().includes('message is not modified'))return{message_id:messageId,notModified:true};if(!r.ok||!d.ok)throw new Error(`Telegram edit: ${JSON.stringify(d).slice(0,500)}`);return d.result}
 async function getJson(url){const r=await fetch(url,{cache:'no-store'}),text=await r.text();let d;try{d=JSON.parse(text)}catch{throw new Error(`API ${r.status}: risposta non JSON ${text.slice(0,180)}`)}if(!r.ok||!d?.success)throw new Error(`API ${r.status}: ${JSON.stringify(d).slice(0,500)}`);return d}
-function signalText(s,result=''){const resultLine=result==='WIN'?'\n\n✅ <b>WIN — GOL ARRIVATO DOPO IL SEGNALE</b>':result==='LOSS'?'\n\n❌ <b>LOSS — NESSUN ALTRO GOL</b>':'';const q=entryQuote(s.score),quoteLine=q?`\n💰 Quota ingresso: <b>${q.toFixed(2)}</b>`:'';const stakeLine=s.entryStake!=null?`\n🎯 <b>Stake ingresso: ${Number(s.entryStake).toFixed(2)} €</b>`:'';return`🔥 💻<b>BetMatrix</b>💻 🔥 — <b>SEGNALE FORTE</b>\n\n⚽ <b>${s.home} - ${s.away}</b>\n⏱ ${s.signal_minute}' | ${s.start_home_goals}-${s.start_away_goals}\n🎯 Mercato: <b>${s.market}</b>\n📊 Over Score: <b>${scoreDisplay(s.score)}/100</b>${quoteLine}${stakeLine}\n\n🚩 Corner: <b>${s.corners}</b>\n📦 Tocchi in area: <b>${s.touches}</b>\n⭐ Big chances: <b>${s.big_chances}</b>\n🥅 Tiri: <b>${n(s.shots)}</b> • in porta: <b>${n(s.sot)}</b>${resultLine}\n\n🔥 💻<b>BetMatrix</b>💻 🔥`}
+const escapeTelegram=value=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function signalText(s,result=''){const resultLine=result==='WIN'?'\n\n✅ <b>WIN — GOL ARRIVATO DOPO IL SEGNALE</b>':result==='LOSS'?'\n\n❌ <b>LOSS — NESSUN ALTRO GOL</b>':'';const q=entryQuote(s.score),quoteLine=q?`\n💰 Quota ingresso: <b>${q.toFixed(2)}</b>`:'';const stakeLine=s.entryStake!=null?`\n🎯 <b>Stake ingresso: ${Number(s.entryStake).toFixed(2)} €</b>`:'';return`🔥 💻<b>BetMatrix</b>💻 🔥 — <b>SEGNALE FORTE</b>\n\n⚽ <b>${escapeTelegram(s.home)} - ${escapeTelegram(s.away)}</b>\n⏱ ${s.signal_minute}' | ${s.start_home_goals}-${s.start_away_goals}\n🎯 Mercato: <b>${s.market}</b>\n📊 Over Score: <b>${scoreDisplay(s.score)}/100</b>${quoteLine}${stakeLine}\n\n🚩 Corner: <b>${s.corners}</b>${isLfaId(s.match_id)?'':'\n📦 Tocchi in area: <b>'+s.touches+'</b>\n⭐ Big chances: <b>'+s.big_chances+'</b>'}\n🥅 Tiri: <b>${n(s.shots)}</b> • in porta: <b>${n(s.sot)}</b>${resultLine}\n\n🔥 💻<b>BetMatrix</b>💻 🔥`}
 function supaConfig(){const url=process.env.SUPABASE_URL||'https://aihwrkqfzhwedqdbxbxh.supabase.co',key=process.env.SOCCERTREND_SUPABASE_SECRET_KEY;if(!key)throw new Error('Manca SOCCERTREND_SUPABASE_SECRET_KEY su Vercel');return{url,key}}
 async function db(path,opts={}){const{url,key}=supaConfig(),r=await fetch(`${url}/rest/v1/${path}`,{...opts,headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json',...(opts.headers||{})}}),text=await r.text();if(!r.ok)throw new Error(`Supabase ${r.status}: ${text.slice(0,400)}`);return text?JSON.parse(text):null}
 async function openSignals(){return await db('soccertrend_signals?select=*&or=(message_id.is.null,message_id.gte.0)&order=signal_minute.desc&limit=1000')||[]}
@@ -74,10 +75,17 @@ async function settlementMatches(base,existing,currentMatches){
   // Fetch the original match days for pending bets. A match finishing across midnight
   // will no longer disappear from the today's-only FotMob feed.
   const byId=new Map(currentMatches.map(m=>[String(m.matchId),m]));
+  const lfa=existing.filter(sig=>isLfaId(sig.match_id)&&!byId.has(sig.match_id)).slice(0,5);
+  await Promise.allSettled(lfa.map(async sig=>{
+    const d=await getJson(base+'/api/footballfree?liveFeed=1&readOnly=1&matchId='+encodeURIComponent(sig.match_id));
+    if(d.matchId===sig.match_id&&d.resultVerified===true){
+      byId.set(sig.match_id,{...d,homeGoals:d.homeGoals,awayGoals:d.awayGoals});
+    }
+  }));
   const currentDay=romeParts().date;
   const needed=new Set();
   for(const sig of existing){
-    if(!sig.created_at||n(sig.message_id)<0||byId.has(String(sig.match_id)))continue;
+    if(isLfaId(sig.match_id)||!sig.created_at||n(sig.message_id)<0||byId.has(String(sig.match_id)))continue;
     const day=romeDate(sig.created_at);
     if(day>currentDay)continue;
     needed.add(day);
@@ -99,7 +107,7 @@ async function settlementMatches(base,existing,currentMatches){
   return {matches:byId,errors,historyDaysChecked:days.length};
 }
 
-async function cleanupLateQueued(){try{await db(`soccertrend_signals?created_at=lt.${encodeURIComponent('2026-10-26T23:00:00.000Z')}`,{method:'DELETE',headers:{Prefer:'return=minimal'}});await db(`soccertrend_signals?signal_minute=gte.80&message_id=is.null&match_id=not.like.espn:*`,{method:'DELETE',headers:{Prefer:'return=minimal'}});const cutoff=new Date(Date.now()-6*60*60*1000).toISOString();await db(`soccertrend_signals?message_id=is.null&created_at=lt.${encodeURIComponent(cutoff)}`,{method:'DELETE',headers:{Prefer:'return=minimal'}})}catch(e){console.error('cleanupLateQueued',e)}}
+async function cleanupLateQueued(){try{await db(`soccertrend_signals?created_at=lt.${encodeURIComponent('2026-10-26T23:00:00.000Z')}`,{method:'DELETE',headers:{Prefer:'return=minimal'}});await db(`soccertrend_signals?signal_minute=gte.80&message_id=is.null&and=(match_id.not.like.espn:*,match_id.not.like.lfa:*)`,{method:'DELETE',headers:{Prefer:'return=minimal'}});const cutoff=new Date(Date.now()-6*60*60*1000).toISOString();await db(`soccertrend_signals?message_id=is.null&created_at=lt.${encodeURIComponent(cutoff)}`,{method:'DELETE',headers:{Prefer:'return=minimal'}})}catch(e){console.error('cleanupLateQueued',e)}}
 async function latestDailyMarker(){const rows=await db('soccertrend_signals?match_id=like.DAILY_REPORT_*&select=match_id,score,created_at&order=created_at.desc&limit=1')||[];return rows[0]||null}
 async function dailyMarker(day){const rows=await db(`soccertrend_signals?match_id=eq.${encodeURIComponent('DAILY_REPORT_'+day)}&select=match_id,message_id,score&limit=1`)||[];return rows[0]||null}
 async function dailyRows(day){const start=zonedMidnightUtc(day).toISOString(),end=zonedMidnightUtc(nextDayString(day)).toISOString();return await db(`soccertrend_signals?select=*&created_at=gte.${encodeURIComponent(start)}&created_at=lt.${encodeURIComponent(end)}&signal_minute=lte.${MAX_SIGNAL_MINUTE}&limit=1000`)||[]}
@@ -190,22 +198,44 @@ async function deleteSignal(matchId){await db(`soccertrend_signals?match_id=eq.$
 async function addResult(result){const rows=await db('soccertrend_stats?id=eq.1&select=*')||[],s=rows[0]||{wins:0,losses:0};const body=result==='WIN'?{wins:n(s.wins)+1,updated_at:new Date().toISOString()}:{losses:n(s.losses)+1,updated_at:new Date().toISOString()};await db('soccertrend_stats?id=eq.1',{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify(body)});return{wins:result==='WIN'?n(s.wins)+1:n(s.wins),losses:result==='LOSS'?n(s.losses)+1:n(s.losses)}}
 async function scanMatches(base,matches,existing=[],dryRun=false){
   const seen=new Set(existing.map(row=>String(row.match_id)));
+  const pairKey=row=>[row.home,row.away].map(value=>String(value||'').normalize('NFD')
+    .replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'')).join(':');
+  const held=new Set(existing.map(pairKey));
+  const heldLfa=new Set(existing.filter(row=>isLfaId(row.match_id)).map(pairKey));
+  const wantLfa=matches.some(match=>isLfaId(match.matchId)&&minuteNumber(match.minute)>=25);
+  let sampleIds=new Set();
+  if(wantLfa&&!dryRun){
+    const lower=new Date(Date.now()-25*60000).toISOString();
+    const upper=new Date(Date.now()-10*60000).toISOString();
+    try{
+      const history=await db('soccertrend_espn_snapshots?select=match_id&match_id=like.lfa:*&observed_minute=gte.'+
+        encodeURIComponent(lower)+'&observed_minute=lte.'+encodeURIComponent(upper)+'&limit=250');
+      sampleIds=new Set((history||[]).map(row=>row.match_id));
+    }catch{/* Existing sources keep scanning when snapshot storage is unavailable. */}
+  }
+  let lfaCount=0;
   const candidates=matches.filter(match=>{
     const id=String(match.matchId),minute=minuteNumber(match.minute);
-    if(seen.has(id)||minute<25||minute>MAX_SIGNAL_MINUTE)return false;
+    if(seen.has(id)||heldLfa.has(pairKey(match))||minute<25||minute>MAX_SIGNAL_MINUTE)return false;
+    if(isLfaId(id)){
+      if(held.has(pairKey(match))||lfaCount>=2||(!dryRun&&!sampleIds.has(id)))return false;
+      lfaCount++;
+    }
     seen.add(id);
     return true;
   }).slice(0,24);
   const checked=[],qualified=[];
   async function check(match){
-    const id=String(match.matchId),espn=isEspnId(id),liveMinute=minuteNumber(match.minute);
+    const id=String(match.matchId),espn=isEspnId(id),lfa=isLfaId(id),liveMinute=minuteNumber(match.minute);
     const info={id,match:`${match.home} - ${match.away}`,minute:liveMinute};
     try{
-      const detail=await getJson(`${base}/api/footballfree?matchId=${encodeURIComponent(id)}&liveMinute=${liveMinute}${(espn||dryRun)?'&readOnly=1':''}`);
-      if(espn&&!pitchCandidate(detail,id,match.homeGoals,match.awayGoals)){
+      const detail=await getJson(`${base}/api/footballfree?matchId=${encodeURIComponent(id)}${lfa?'&readOnly=1&liveFeed=1':('&liveMinute='+liveMinute+((espn||dryRun)?'&readOnly=1':''))}`);
+      if((espn&&!pitchCandidate(detail,id,match.homeGoals,match.awayGoals))||
+          (lfa&&!lfaCandidate(detail,id,match.homeGoals,match.awayGoals))){
         return {info:{...info,exclusionReason:'verified_stats_required'}};
       }
-      const minute=espn?minuteNumber(detail.minute):liveMinute||minuteNumber(detail.minute);
+      const minute=(espn||lfa)?minuteNumber(detail.minute):liveMinute||minuteNumber(detail.minute);
+      if((espn||lfa)&&(minute<25||minute>MAX_SIGNAL_MINUTE))return {info:{...info,exclusionReason:'minute_outside_window'}};
       const over=calculateScore(minute,detail.stats||{},match.homeGoals,match.awayGoals,(espn?detail.signalRecent15:detail.recent15)||{});
       Object.assign(info,{minute,score:over.score,baseScore:over.baseScore,attackingBonus:over.bonus,recentMethod:over.method,market:over.market,shots:over.shots,sot:over.sot,
         corners:over.corners,recentShots:over.recentShots,recentSot:over.recentSot,recentPressure:over.recentPressure});
@@ -229,11 +259,11 @@ res.setHeader('Cache-Control','no-store');
 if(!dryRun&&process.env.VERCEL_ENV&&process.env.VERCEL_ENV!=='production')return res.status(403).json({success:false,error:'Usare dryRun=1 fuori produzione'});
 const protocol=(req.headers['x-forwarded-proto']||'https').split(',')[0],host=req.headers.host,base=`${protocol}://${host}`;
 if(dryRun){
-  const feed=await getJson(`${base}/api/footballfree`);
+  const feed=await getJson(`${base}/api/footballfree?liveFeed=1`);
   const {candidates,checked,qualified}=await scanMatches(base,feed.liveMatches||[],[],true);
   return res.status(200).json({success:true,mode:'DRY_RUN',candidates:candidates.length,qualified:qualified.length,checked});
 }
-if(req.query?.reportDay){const day=String(req.query.reportDay);const force=String(req.query.forceReport||'')==='1';const report=await sendDailyReport(day,force);return res.status(200).json({success:true,manualReport:true,report})}if(req.query?.test==='1'){await telegramSend('✅ <b>SoccerTrend Telegram attivo</b>\n\nFiltro pressione recente attivo. Un solo segnale migliore per ciclo.');return res.status(200).json({success:true,mode:'TEST'})}const feed=await getJson(`${base}/api/footballfree`),matches=Array.isArray(feed.liveMatches)?feed.liveMatches:[],allMatches=Array.isArray(feed.allMatches)?feed.allMatches:matches,settled=[];let existing=await openSignals(),settlementOps=0;const settlementFeed=await settlementMatches(base,existing,allMatches);for(const sig of existing){const current=settlementFeed.matches.get(String(sig.match_id));if(!current)continue;if(![current.homeGoals,current.awayGoals].every(Number.isInteger))continue;const goals=current.homeGoals+current.awayGoals;let result='';if(goals>n(sig.start_goals))result='WIN';else if(current.finished)result='LOSS';else if(current.cancelled){await deleteSignal(sig.match_id);settled.push({id:sig.match_id,result:'VOID'});continue}if(!result)continue;if(n(sig.message_id)<0)continue;if(settlementOps>=5)continue;settlementOps++;try{let editResult=null;if(sig.message_id){const newer=await db(`soccertrend_signals?match_id=eq.${encodeURIComponent('STAKE_'+sig.match_id)}&select=corners,touches&limit=1`)||[];const stakeRows=newer.length?newer:(await db(`soccertrend_signals?match_id=eq.${encodeURIComponent('KELLY_STAKE_'+sig.match_id)}&select=corners,touches&limit=1`)||[]);if(stakeRows.length){sig.entryStake=n(stakeRows[0].corners)/100;sig.entryKelly=!newer.length&&n(stakeRows[0].touches)===1;}editResult=await telegramEdit(telegramMessageId(sig.message_id),signalText(sig,result));}let stats=null;if(!editResult?.notModified&&isWinrateEligible(sig.message_id))stats=await addResult(result);await markSettled(sig.match_id,sig.message_id,sig.score,result);settled.push({id:sig.match_id,result,stats,removed:false,keptAsHistory:true,alreadyEdited:!!editResult?.notModified})}catch(e){settled.push({id:sig.match_id,result,error:String(e?.message||e)})}}
+if(req.query?.reportDay){const day=String(req.query.reportDay);const force=String(req.query.forceReport||'')==='1';const report=await sendDailyReport(day,force);return res.status(200).json({success:true,manualReport:true,report})}if(req.query?.test==='1'){await telegramSend('✅ <b>SoccerTrend Telegram attivo</b>\n\nFiltro pressione recente attivo. Un solo segnale migliore per ciclo.');return res.status(200).json({success:true,mode:'TEST'})}const feed=await getJson(`${base}/api/footballfree?liveFeed=1`),matches=Array.isArray(feed.liveMatches)?feed.liveMatches:[],allMatches=Array.isArray(feed.allMatches)?feed.allMatches:matches,settled=[];let existing=await openSignals(),settlementOps=0;const settlementFeed=await settlementMatches(base,existing,allMatches);for(const sig of existing){const current=settlementFeed.matches.get(String(sig.match_id));if(!current)continue;if(![current.homeGoals,current.awayGoals].every(Number.isInteger))continue;const goals=current.homeGoals+current.awayGoals;let result='';if(goals>n(sig.start_goals))result='WIN';else if(current.finished)result='LOSS';else if(current.cancelled){await deleteSignal(sig.match_id);settled.push({id:sig.match_id,result:'VOID'});continue}if(!result)continue;if(n(sig.message_id)<0)continue;if(settlementOps>=5)continue;settlementOps++;try{let editResult=null;if(sig.message_id){const newer=await db(`soccertrend_signals?match_id=eq.${encodeURIComponent('STAKE_'+sig.match_id)}&select=corners,touches&limit=1`)||[];const stakeRows=newer.length?newer:(await db(`soccertrend_signals?match_id=eq.${encodeURIComponent('KELLY_STAKE_'+sig.match_id)}&select=corners,touches&limit=1`)||[]);if(stakeRows.length){sig.entryStake=n(stakeRows[0].corners)/100;sig.entryKelly=!newer.length&&n(stakeRows[0].touches)===1;}editResult=await telegramEdit(telegramMessageId(sig.message_id),signalText(sig,result));}let stats=null;if(!editResult?.notModified&&isWinrateEligible(sig.message_id))stats=await addResult(result);await markSettled(sig.match_id,sig.message_id,sig.score,result);settled.push({id:sig.match_id,result,stats,removed:false,keptAsHistory:true,alreadyEdited:!!editResult?.notModified})}catch(e){settled.push({id:sig.match_id,result,error:String(e?.message||e)})}}
 await cleanupLateQueued();
 existing=await openSignals();
 const {candidates,checked,qualified}=await scanMatches(base,matches,existing);
