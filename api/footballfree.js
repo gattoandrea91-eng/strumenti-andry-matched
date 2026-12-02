@@ -1,6 +1,6 @@
 const { attackingStats } = require('../lib/attacking-stats');
 const { liveSample, advancedHistory } = require('../lib/live-history');
-const { pitchRecent15, compatibleRecent15 } = require('../lib/soccertrend-signal');
+const { pitchRecent15, compatibleRecent15, fallbackRecent15 } = require('../lib/soccertrend-signal');
 const crypto = require('crypto');
 const FOTMOB_BASE = "https://www.fotmob.com/api/data";
 
@@ -545,12 +545,15 @@ async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
   for(const key of ['totalShots','shotsOnTarget','corners','possession','touchesBox','bigChances'])
     availability[key]=stats?.[key]?.available===true;
   const hasStats=Object.values(availability).some(Boolean);
-  const signalRecent15=pitchRecent15(liveMatch,supplemental,stats,liveMinuteNumber(String(liveMatch?.minute||'')),snapshotRecent);
+  const attacking=attackingStats(stats,supplemental?.shotmap,minute,snapshots,supplemental?.momentum);
+  const observedMinute=liveMinuteNumber(String(liveMatch?.minute||''));
+  const verifiedPitch=pitchRecent15(liveMatch,supplemental,stats,observedMinute,snapshotRecent);
+  const signalRecent15=verifiedPitch||fallbackRecent15(liveMatch,stats,observedMinute,snapshotRecent,attacking);
   return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,
     minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
     stats:stats||{},statsAvailable:availability,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
-    recent15:compatibleRecent15(signalRecent15,snapshotRecent,stats,snapshots.points),signalRecent15,signalEligible:!!signalRecent15,rtg:advanced?.rtg??null,partialRtg:advanced?.partialRtg??null,xgBonus:advanced?.xgBonus??null,
-    attackingStats:attackingStats(stats,supplemental?.shotmap,minute,snapshots,supplemental?.momentum),
+    recent15:compatibleRecent15(verifiedPitch,snapshotRecent,stats,snapshots.points),signalRecent15,signalEligible:!!signalRecent15,rtg:advanced?.rtg??null,partialRtg:advanced?.partialRtg??null,xgBonus:advanced?.xgBonus??null,
+    attackingStats:attacking,
     advancedHistory:snapshots.points,snapshotStored:snapshots.stored,snapshotError,
     homeGoals:liveMatch?.homeGoals??null,awayGoals:liveMatch?.awayGoals??null,
     supplementalSource:supplemental?.extra?'PITCHAPI':null,
