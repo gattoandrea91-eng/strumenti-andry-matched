@@ -29,3 +29,11 @@ test('computes RTG only from measured totals and keeps missing values missing',(
   assert.equal(detail({...data,stale:true},'123').partialRtg,null);
   assert.equal(detail(data,'124'),null);
 });
+
+test('gives a verified final score without presenting post-match stats as live',()=>{
+  const data={match_id:123,stale:false,header:{status:{is_live:false,state:'postGame'},
+    home:{score:'2'},away:{score:'1'}}};
+  assert.deepEqual([detail(data,'123').finished,detail(data,'123').homeGoals,
+    detail(data,'123').awayGoals,detail(data,'123').resultVerified],[true,2,1,true]);
+  assert.equal(detail({...data,stale:true},'123').resultVerified,false);
+});
