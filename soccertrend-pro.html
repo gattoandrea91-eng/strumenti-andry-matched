@@ -57,8 +57,28 @@
 </div>
 <script>
 const $=id=>document.getElementById(id);let matches=[],selectedId=null,selectedMatch=null,detail=null,onlyInteresting=true;const historyKey=id=>'soccertrend_hist_'+id+(detail?.degraded?'_verified_bridge':'');const n=v=>Number.isFinite(Number(v))?Number(v):0;const minuteNum=v=>{const m=String(v||'').match(/\d+/);return m?Number(m[0]):0};
-function teamRtg(stats,side){const sot=n(stats?.shotsOnTarget?.[side]),sh=n(stats?.totalShots?.[side]),c=n(stats?.corners?.[side]),tb=n(stats?.touchesBox?.[side]),bc=n(stats?.bigChances?.[side]),p=n(stats?.possession?.[side]);let r=sot*4+sh+c*1.5+tb*.6+bc*5;if(p>=55&&(sot>=2||sh>=3||tb>=6))r+=Math.min(4,(p-50)*.15);return Math.round(r*10)/10}
-function totalRtg(stats){return Math.round((teamRtg(stats,'home')+teamRtg(stats,'away'))*10)/10}
+function teamRtg(stats,side,advanced=true){
+  const sot=n(stats?.shotsOnTarget?.[side]),sh=n(stats?.totalShots?.[side]),c=n(stats?.corners?.[side]),p=n(stats?.possession?.[side]);
+  let value=sot*4+sh+c*1.5;
+  let touches;
+  if(advanced){
+    touches=n(stats?.touchesBox?.[side]);
+    value+=touches*.6+n(stats?.bigChances?.[side])*5;
+  }
+  if(p>=55&&(sot>=2||sh>=3||(advanced&&touches>=6)))value+=Math.min(4,(p-50)*.15);
+  return Math.round(value*10)/10;
+}
+function totalRtg(stats,advanced=true){return Math.round((teamRtg(stats,'home',advanced)+teamRtg(stats,'away',advanced))*10)/10}
+function partialRtg(stats){
+  const fields=['totalShots','shotsOnTarget','corners','possession'];
+  const sides=['home','away'];
+  const complete=fields.every(key=>stats?.[key]?.available===true&&sides.every(side=>{
+    const value=stats[key][side];
+    return Number.isFinite(value)&&value>=0&&(key==='possession'?value<=100:Number.isSafeInteger(value));
+  }));
+  if(!complete||sides.some(side=>stats.shotsOnTarget[side]>stats.totalShots[side]))return null;
+  return totalRtg(stats,false);
+}
 function pctPair(h,a){const t=h+a||1;return [h/t*100,a/t*100]}
 function setPair(id,h,a){$(id).innerHTML=`<b>${h}</b><b>${a}</b>`}
 function setBar(prefix,h,a){const p=pctPair(h,a);$(prefix+'H').style.width=p[0]+'%';$(prefix+'A').style.width=p[1]+'%'}
@@ -114,16 +134,17 @@ if(detail?.degraded){
       else setBar(label,0,0);
     }
   }
+  const partial=rtgTrusted?null:partialRtg(s);
   if(rtgTrusted){
     $('rtg').textContent=rtg.toFixed(1);
     const previous=history.length>1?history[Math.max(0,history.length-4)].rtg:rtg;
     const change=rtg-previous;
     $('rtgTrend').innerHTML='<span>'+(change>1?'↗':change<-1?'↘':'→')+'</span><span>'+(change>1?'crescente':change<-1?'calo':'stabile')+'</span>';
   }else{
-    $('rtg').textContent='N/D';
-    $('rtgTrend').textContent='RTG in attesa di dati completi';
+    $('rtg').textContent=partial===null?'N/D':partial.toFixed(1);
+    $('rtgTrend').textContent=partial===null?'RTG in attesa di dati completi':'RTG parziale · 4 statistiche';
   }
-  $('stateValue').textContent=rtgTrusted?'RTG LIVE':'STATISTICHE PARZIALI';
+  $('stateValue').textContent=rtgTrusted?'RTG LIVE':partial===null?'STATISTICHE PARZIALI':'RTG PARZIALE';
   $('stateValue').style.color='var(--yellow)';
   $('stateSub').textContent=rtgTrusted?'RTG originale con dati live verificati.':'RTG in attesa di statistiche live complete e verificate.';
   for(const id of ['checkRtg','checkMinute','checkSot','checkPoss','checkMomentum'])setCheck(id,false);
