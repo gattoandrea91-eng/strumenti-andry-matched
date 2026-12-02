@@ -1,0 +1,27 @@
+name: BetMatrix live samples
+on:
+  schedule:
+    - cron: '2-57/5 18-21 * * *'
+  workflow_dispatch:
+permissions:
+  id-token: write
+concurrency:
+  group: betmatrix-live-collector
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 2
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect verified football samples
+        env:
+          COLLECT_URL: https://mbrain-tracker.vercel.app/api/footballfree?liveFeed=1&collect=1
+        run: |
+          set -eu
+          token="$(curl --fail --silent --show-error \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=betmatrix-live-collector" | jq -er .value)"
+          echo "::add-mask::$token"
+          curl --fail --silent --show-error --max-time 45 \
+            -H "Authorization: Bearer $token" "$COLLECT_URL"
