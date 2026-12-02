@@ -296,6 +296,17 @@ async function espnList(date){
   return {success:true,mode:'TODAY',provider:'ESPN_FALLBACK',degraded:true,date:d,totalMatches:matches.length,liveCount:liveMatches.length,liveMatches,allMatches:matches};
 }
 
+async function espnCurrentList(){
+  const now=new Date();
+  const day=offset=>new Date(now.getTime()+offset*86400000).toISOString().slice(0,10).replace(/-/g,'');
+  const [current,previous]=await Promise.all([espnList(day(0)),espnList(day(-1)).catch(()=>null)]);
+  const ids=new Set(current.allMatches.map(match=>espnId(match.matchId)?.event));
+  const carried=(previous?.liveMatches||[]).filter(match=>!ids.has(espnId(match.matchId)?.event));
+  const liveMatches=[...current.liveMatches,...carried];
+  const allMatches=[...current.allMatches,...carried];
+  return {...current,liveMatches,allMatches,liveCount:liveMatches.length,totalMatches:allMatches.length};
+}
+
 const pitchCache=new Map();
 async function pitchJson(path){
   const key=process.env.PITCHAPI_KEY;
@@ -483,7 +494,7 @@ async function espnDetail(id,liveMinute){
   let snapshotRecent=null;
   let liveMatch=null;
   try{
-    const listing=await espnList(todayYYYYMMDD());
+    const listing=await espnCurrentList();
     liveMatch=listing.allMatches.find(x=>x.matchId===id)||null;
   }catch(_error){/* ESPN details remain usable without scoreboard */}
   const minuteForSnapshot=liveMinuteNumber(String(liveMinute||''))||0;
@@ -596,9 +607,10 @@ module.exports=async(req,res)=>{try{
   }
 
   const date=String(req.query.date||todayYYYYMMDD());
+  const loadEspn=()=>req.query.date?espnList(date):espnCurrentList();
   if(String(req.query.collectRecent||'')==='1'){
     try{
-      const list=await espnList(date);
+      const list=await loadEspn();
       const collection=await collectEspnSnapshots(list);
       return res.status(200).json({...list,collection});
     }catch(error){return res.status(503).json({success:false,error:'Raccolta ESPN non disponibile',details:String(error.message||error)})}
@@ -606,7 +618,7 @@ module.exports=async(req,res)=>{try{
   let data;
   try{data=await fotmobFetch(`${FOTMOB_BASE}/matches?date=${encodeURIComponent(date)}`)}
   catch(fotmobError){
-    try{return res.status(200).json(await espnList(date))}
+    try{return res.status(200).json(await loadEspn())}
     catch(espnError){return res.status(503).json({success:false,error:'Fonti dati calcistici non disponibili',fotmob:String(fotmobError.message||fotmobError),alternative:String(espnError.message||espnError)})}
   }
   const leagues=Array.isArray(data?.leagues)?data.leagues:[],matches=[];
