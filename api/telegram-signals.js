@@ -1,6 +1,7 @@
-const { isEspnId, isMatchRow, pitchCandidate } = require('../lib/soccertrend-signal');
+const { isEspnId, isMatchRow, pitchCandidate, attackingBonus } = require('../lib/soccertrend-signal');
 const QUALIFIED_OFFSET=1000000000;
 const MAX_SIGNAL_MINUTE=99; // includes stoppage-time opportunities
+const TELEGRAM_THRESHOLD=84;
 const MAX_ALERTS_PER_CYCLE=3; // max distinct qualified matches queued each scan
 const DAILY_START_BANKROLL=1000;
 const DAILY_STAKE=50;
@@ -26,11 +27,11 @@ function romeParts(date=new Date()){const f=new Intl.DateTimeFormat('en-CA',{tim
 function nextDayString(day){const[y,m,d]=day.split('-').map(Number),x=new Date(Date.UTC(y,m-1,d)+86400000);return x.toISOString().slice(0,10)}
 function zonedMidnightUtc(day){const[y,m,d]=day.split('-').map(Number),target=Date.UTC(y,m-1,d,0,0,0);let guess=target;for(let i=0;i<4;i++){const p=romeParts(new Date(guess)),shown=Date.UTC(Number(p.date.slice(0,4)),Number(p.date.slice(5,7))-1,Number(p.date.slice(8,10)),p.hour,p.minute,p.second);guess+=target-shown}return new Date(guess)}
 function euro(v){const x=Number(v)||0;return x.toLocaleString('it-IT',{style:'currency',currency:'EUR',minimumFractionDigits:2,maximumFractionDigits:2})}
-// Keep the existing Over Score weights. PitchAPI supplies measured shots in the recent window.
+// Preserve the base score and add a capped bonus only for the measured alternative window.
 function calculateScore(minute,stats,hg,ag,recent15={}){
   const readTotal=key=>n(stats?.[key]?.total??(n(stats?.[key]?.home)+n(stats?.[key]?.away)));
   const corners=readTotal('corners'),shots=readTotal('totalShots'),sot=readTotal('shotsOnTarget');
-  const recentAvailable=recent15?.available===true&&['ESPN_SNAPSHOT_DELTA','PITCHAPI_SHOT_EVENTS','VERIFIED_COUNTER_WINDOW'].includes(recent15?.method);
+  const recentAvailable=recent15?.available===true&&['ESPN_SNAPSHOT_DELTA','PITCHAPI_SHOT_EVENTS','VERIFIED_COUNTER_WINDOW','MEASURED_ATTACKING_WINDOW'].includes(recent15?.method);
   const recentShots=recentAvailable?n(recent15.shots):0;
   const recentSot=recentAvailable?n(recent15.shotsOnTarget):0;
   const recentCorners=recentAvailable?n(recent15.corners):0;
@@ -51,10 +52,12 @@ function calculateScore(minute,stats,hg,ag,recent15={}){
     score+=Math.min(15,recentSot*5);
     score+=Math.min(5,recentCorners*2.5);
   }
-  score=Math.max(0,Math.min(100,Math.round(score)));
+  const baseScore=Math.max(0,Math.min(100,Math.round(score)));
+  const bonus=attackingBonus(recent15);
+  score=Math.max(0,Math.min(100,Math.round(score+bonus)));
   const recentPressure=recentAvailable&&recentShots>=4&&recentSot>=2;
-  return {score,market:`Over ${overMarket(hg,ag)}`,corners,touches:readTotal('touchesBox'),big:readTotal('bigChances'),
-    shots,sot,recentShots,recentSot,recentCorners,recentBig:0,recentXg:0,
+  return {score,baseScore,bonus,method:recentAvailable?recent15.method:null,market:`Over ${overMarket(hg,ag)}`,corners,touches:readTotal('touchesBox'),big:readTotal('bigChances'),
+    shots,sot,recentShots,recentSot,recentCorners,recentBig:0,recentXg:recent15.xg??null,
     recentAvailable,recentPressure};
 }
 function telegramConfig(){const token=process.env.TELEGRAM_BOT_TOKEN,chatId=process.env.TELEGRAM_CHAT_ID;if(!token||!chatId)throw new Error('Telegram env mancanti');return{token,chatId}}
@@ -200,15 +203,15 @@ async function scanMatches(base,matches,existing=[],dryRun=false){
     try{
       const detail=await getJson(`${base}/api/footballfree?matchId=${encodeURIComponent(id)}&liveMinute=${liveMinute}${(espn||dryRun)?'&readOnly=1':''}`);
       if(espn&&!pitchCandidate(detail,id,match.homeGoals,match.awayGoals)){
-        return {info:{...info,exclusionReason:'pitchapi_verified_stats_required'}};
+        return {info:{...info,exclusionReason:'verified_stats_required'}};
       }
       const minute=espn?minuteNumber(detail.minute):liveMinute||minuteNumber(detail.minute);
       const over=calculateScore(minute,detail.stats||{},match.homeGoals,match.awayGoals,(espn?detail.signalRecent15:detail.recent15)||{});
-      Object.assign(info,{minute,score:over.score,market:over.market,shots:over.shots,sot:over.sot,
+      Object.assign(info,{minute,score:over.score,baseScore:over.baseScore,attackingBonus:over.bonus,recentMethod:over.method,market:over.market,shots:over.shots,sot:over.sot,
         corners:over.corners,recentShots:over.recentShots,recentSot:over.recentSot,recentPressure:over.recentPressure});
       if(!over.recentAvailable)return {info:{...info,exclusionReason:'recent15_missing'}};
       if(!over.recentPressure)return {info:{...info,exclusionReason:'recent15_pressure_unconfirmed'}};
-      if(over.score<84)return {info:{...info,exclusionReason:'score_below_84'}};
+      if(over.score<TELEGRAM_THRESHOLD)return {info:{...info,exclusionReason:'score_below_84'}};
       return {info,qualified:{match,id,minute,over}};
     }catch(error){return {info:{...info,error:String(error?.message||error)}}}
   }
@@ -236,4 +239,4 @@ existing=await openSignals();
 const {candidates,checked,qualified}=await scanMatches(base,matches,existing);
 const alerts=[];
 qualified.sort((a,b)=>b.over.score-a.over.score);for(const candidate of qualified.slice(0,MAX_ALERTS_PER_CYCLE)){const{match,id,minute,over}=candidate;const row={match_id:id,message_id:null,home:match.home,away:match.away,start_home_goals:n(match.homeGoals),start_away_goals:n(match.awayGoals),start_goals:n(match.homeGoals)+n(match.awayGoals),signal_minute:minute,market:over.market,score:over.score,corners:over.corners,touches:over.touches,big_chances:over.big,shots:over.shots,sot:over.sot};const claimed=await claimSignal(row);if(claimed){alerts.push({id,score:over.score,market:over.market,match:`${match.home} - ${match.away}`,recentBig:over.recentBig,recentSot:over.recentSot,pressureMode:over.recentPressure?'recent15':(over.recentShots===0&&over.recentSot===0&&over.recentBig===0&&over.recentXg===0?'fallback_or_missing':'not_confirmed'),queued:true,telegramSent:false})}}
-const dailyReport=await maybeSendDailyReport();const statsRows=await db('soccertrend_stats?id=eq.1&select=wins,losses')||[];return res.status(200).json({success:true,mode:'PITCHAPI_VERIFIED_RECENT15',telegramThreshold:84,recentPressureRequired:true,cumulativeFallback:false,maxAlertsPerCycle:MAX_ALERTS_PER_CYCLE,excludedByScore:checked.filter(x=>x.exclusionReason==='score_below_84').length,qualifiedNotQueuedThisCycle:Math.max(0,qualified.length-MAX_ALERTS_PER_CYCLE),telegramOnlyOnEntry:true,live:matches.length,candidates:candidates.length,qualified:qualified.length,alerts,settled,settlementHistoryDaysChecked:settlementFeed.historyDaysChecked,settlementHistoryErrors:settlementFeed.errors,openSignals:(await openSignals()).length,dailyBankroll:{start:DAILY_START_BANKROLL,stake:DAILY_STAKE,stakeChangedOn:STAKE_CHANGE_DAY,progressionFrom:PROGRESSION_START_UTC,lossStreakStake:70,previousStake:20,trackingFrom:DAILY_TRACKING_START,maxMinute:MAX_SIGNAL_MINUTE,lastReport:dailyReport},stats:statsRows[0]||{wins:0,losses:0},checked})}catch(error){return res.status(500).json({success:false,error:String(error?.message||error)})}}
+const dailyReport=await maybeSendDailyReport();const statsRows=await db('soccertrend_stats?id=eq.1&select=wins,losses')||[];return res.status(200).json({success:true,mode:'VERIFIED_RECENT15',telegramThreshold:TELEGRAM_THRESHOLD,recentPressureRequired:true,cumulativeFallback:false,maxAlertsPerCycle:MAX_ALERTS_PER_CYCLE,excludedByScore:checked.filter(x=>x.exclusionReason==='score_below_84').length,qualifiedNotQueuedThisCycle:Math.max(0,qualified.length-MAX_ALERTS_PER_CYCLE),telegramOnlyOnEntry:true,live:matches.length,candidates:candidates.length,qualified:qualified.length,alerts,settled,settlementHistoryDaysChecked:settlementFeed.historyDaysChecked,settlementHistoryErrors:settlementFeed.errors,openSignals:(await openSignals()).length,dailyBankroll:{start:DAILY_START_BANKROLL,stake:DAILY_STAKE,stakeChangedOn:STAKE_CHANGE_DAY,progressionFrom:PROGRESSION_START_UTC,lossStreakStake:70,previousStake:20,trackingFrom:DAILY_TRACKING_START,maxMinute:MAX_SIGNAL_MINUTE,lastReport:dailyReport},stats:statsRows[0]||{wins:0,losses:0},checked})}catch(error){return res.status(500).json({success:false,error:String(error?.message||error)})}}
