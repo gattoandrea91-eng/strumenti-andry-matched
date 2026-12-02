@@ -1,3 +1,4 @@
+const { pitchRecent15 } = require('../lib/soccertrend-signal');
 const crypto = require('crypto');
 const FOTMOB_BASE = "https://www.fotmob.com/api/data";
 
@@ -357,18 +358,20 @@ function pitchStatistics(data){
   };
 }
 // Normalized PitchAPI shotmap/momentum are included only after a unique team+kickoff
-// match and a verified live, non-stale response. They are never used for alerts.
+// match and a verified live, non-stale response.
 function pitchShotmap(raw,fixture){
+  if(raw?.match_id&&raw.match_id!==fixture?.id)return null;
   const periods=Array.isArray(raw?.periods)?raw.periods:[];
-  const shots=periods.flatMap(p=>Array.isArray(p?.shots)?p.shots:[]);
+  const full=periods.find(p=>String(p.period).toLowerCase()==='all');
+  const shots=(full?[full]:periods).flatMap(p=>Array.isArray(p?.shots)?p.shots:[]);
   const homeId=fixture?.home_team?.id,awayId=fixture?.away_team?.id;
   if(!shots.length||homeId==null||awayId==null)return null;
   const normalized=shots.slice(0,200).map(x=>{
     const side=String(x.team_id)===String(homeId)?'home':
       String(x.team_id)===String(awayId)?'away':null;
-    const minute=Number(x.minute);
+    const minute=Number.isInteger(x.minute)?x.minute+(Number.isInteger(x.minute_added)?x.minute_added:0):null;
     if(!side||!Number.isInteger(minute)||minute<0||minute>130)return null;
-    return {minute,teamSide:side,isOnTarget:typeof x.is_on_target==='boolean'?x.is_on_target:null,
+    return {id:typeof x.id==='string'&&x.id?x.id:null,minute,teamSide:side,isOnTarget:typeof x.is_on_target==='boolean'?x.is_on_target:null,
       expectedGoals:Number.isFinite(Number(x.expected_goals))?Number(x.expected_goals):null,
       eventType:String(x.event_type||x.shot_type||'').slice(0,60)};
   });
@@ -417,7 +420,7 @@ async function pitchSupplement(espnMatch){
   const shotmap=pitchShotmap(shotsRaw,chosen);
   const momentum=pitchMomentum(momentumRaw);
   if(!extra?.touchesBox&&!extra?.bigChances&&!shotmap&&!momentum.length)return null;
-  return {extra,shotmap,momentum,matchId:chosen.id,ageSeconds:Number(age)};
+  return {extra,shotmap,momentum,matchId:chosen.id,ageSeconds:Number(age),clock:live.clock,homeGoals:live.score_home,awayGoals:live.score_away};
 }
 
 const ESPN_SNAPSHOT_TABLE='soccertrend_espn_snapshots';
@@ -492,7 +495,7 @@ async function collectEspnSnapshots(list){
     recentReady:results.filter(x=>x.status==='fulfilled'&&x.value.recentAvailable).length,
     errors:results.filter(x=>x.status==='rejected').length};
 }
-async function espnDetail(id,liveMinute){
+async function espnDetail(id,liveMinute,readOnly=false){
   const parsed=espnId(id);if(!parsed)throw Error('ID ESPN non valido');
   const data=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
   const stats=espnStats(data)||{};
@@ -505,7 +508,7 @@ async function espnDetail(id,liveMinute){
   }catch(_error){/* ESPN details remain usable without scoreboard */}
   const minuteForSnapshot=liveMinuteNumber(String(liveMinute||''))||0;
   try{
-    snapshotRecent=await espnRecentSnapshot(id,minuteForSnapshot,stats,
+    if(!readOnly)snapshotRecent=await espnRecentSnapshot(id,minuteForSnapshot,stats,
       liveMatch?.started===true&&liveMatch?.finished!==true&&liveMatch?.cancelled!==true);
   }catch(_snapshotError){/* Snapshot collection is independent of PitchAPI */}
   try{
@@ -521,10 +524,12 @@ async function espnDetail(id,liveMinute){
   for(const key of ['totalShots','shotsOnTarget','corners','possession','touchesBox','bigChances'])
     availability[key]=stats?.[key]?.available===true;
   const hasStats=Object.values(availability).some(Boolean);
+  const signalRecent15=pitchRecent15(liveMatch,supplemental,stats,liveMinuteNumber(String(liveMatch?.minute||'')));
   return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,
     minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
     stats:stats||{},statsAvailable:availability,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
-    recent15:snapshotRecent,signalEligible:false,rtg:null,
+    recent15:snapshotRecent,signalRecent15,signalEligible:!!signalRecent15,rtg:null,
+    homeGoals:liveMatch?.homeGoals??null,awayGoals:liveMatch?.awayGoals??null,
     supplementalSource:supplemental?.extra?'PITCHAPI':null,
     supplementalAgeSeconds:supplemental?.ageSeconds??null,
     momentum:{latest:supplemental?.momentum?.length?supplemental.momentum[supplemental.momentum.length-1].value:null,
@@ -539,7 +544,7 @@ module.exports=async(req,res)=>{try{
   }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
-    try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute))}
+    try{return res.status(200).json(await espnDetail(matchId,req.query.liveMinute,req.query.readOnly==='1'))}
     catch(error){return res.status(503).json({success:false,error:'Fonte ESPN temporaneamente non disponibile',details:String(error.message||error)})}
   }
   if(matchId){
@@ -621,6 +626,7 @@ module.exports=async(req,res)=>{try{
       return res.status(200).json({...list,collection});
     }catch(error){return res.status(503).json({success:false,error:'Raccolta ESPN non disponibile',details:String(error.message||error)})}
   }
+  if(req.query.provider==='espn')return res.status(200).json(await loadEspn());
   let data;
   try{data=await fotmobFetch(`${FOTMOB_BASE}/matches?date=${encodeURIComponent(date)}`)}
   catch(fotmobError){

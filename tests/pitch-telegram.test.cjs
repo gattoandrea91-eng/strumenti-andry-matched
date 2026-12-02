@@ -1,0 +1,121 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const { createRequire } = require('node:module');
+const scanner = require('../api/telegram-signals');
+const { pitchRecent15, isMatchRow } = require('../lib/soccertrend-signal');
+const id = 'espn:all:401936053';
+const match = { matchId: id, started: true, homeGoals: 1, awayGoals: 0, home: 'Home', away: 'Away', minute: '60' };
+const pair = (home, away) => ({ home, away, total: home + away, available: true });
+const stats = {
+  totalShots: pair(15, 13), shotsOnTarget: pair(7, 5), corners: pair(5, 5),
+  touchesBox: pair(12, 9), bigChances: pair(0, 1), possession: pair(55, 45)
+};
+const shot = (id, minute, isOnTarget) => ({ id, minute, isOnTarget });
+const supplemental = { clock: { minute: 60, added: 0, period: '2H' }, homeGoals: 1, awayGoals: 0,
+  shotmap: { shots: [shot('a', 45, true), shot('b', 46, false), shot('c', 50, true), shot('c', 50, true), shot('d', 59, false), shot('e', 60, true), shot('f', 61, true)] } };
+const recent = pitchRecent15(match, supplemental, stats, 60);
+
+function res() {
+  return { setHeader() {}, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
+}
+function env(t, key, value) {
+  const prior = process.env[key];
+  process.env[key] = value;
+  t.after(() => prior === undefined ? delete process.env[key] : process.env[key] = prior);
+}
+
+test('recent window excludes out-of-window and duplicate shots and requires fresh matching data', () => {
+  assert.deepEqual([recent.shots, recent.shotsOnTarget, recent.bigChances], [4, 2, null]);
+  assert.equal(pitchRecent15(match, supplemental, { ...stats, touchesBox: null }, 60), null);
+  assert.equal(pitchRecent15(match, { ...supplemental, clock: { ...supplemental.clock, period: 'HT' } }, stats, 60), null);
+  assert.equal(pitchRecent15(match, { ...supplemental, awayGoals: 1 }, stats, 60), null);
+  assert.equal(pitchRecent15(match, { ...supplemental, shotmap: null }, stats, 60), null);
+  assert.equal(isMatchRow({ match_id: id, created_at: '2026-11-25T01:00:00Z' }), false);
+  assert.equal(isMatchRow({ match_id: id, created_at: '2026-12-01T01:00:00Z' }), true);
+});
+
+test('dry run qualifies a measured ESPN signal and rejects a scoreboard mismatch without side effects', async t => {
+  env(t, 'VERCEL_ENV', 'preview');
+  let scoreChanged = false, verified = true, measured = recent;
+  const mocked = t.mock.method(globalThis, 'fetch', input => {
+    const url = new URL(input);
+    assert.equal(url.host, 'local.test');
+    assert.equal(url.pathname, '/api/footballfree');
+    if (!url.searchParams.has('matchId')) return Response.json({ success: true, liveMatches: [match, match] });
+    assert.equal(url.searchParams.get('readOnly'), '1');
+    return Response.json({ success: true, matchId: id, minute: 60, signalEligible: verified,
+      homeGoals: scoreChanged ? 2 : 1, awayGoals: 0, stats, signalRecent15: measured });
+  });
+  const call = () => scanner({ query: { dryRun: '1', test: '1' }, headers: { host: 'local.test' } }, res());
+  const first = await call();
+  assert.equal(first.body.qualified, 1);
+  assert.equal(first.body.candidates, 1);
+  assert.ok(first.body.checked[0].score >= 84);
+  assert.equal(mocked.mock.calls.length, 2);
+  verified = false;
+  assert.equal((await call()).body.qualified, 0);
+  verified = true;
+  scoreChanged = true;
+  assert.equal((await call()).body.qualified, 0);
+  scoreChanged = false;
+  measured = { ...recent, shots: 3 };
+  assert.equal((await call()).body.checked[0].exclusionReason, 'recent15_pressure_unconfirmed');
+});
+
+test('enhancer sends once at a valid quote and records the confirmed message', async t => {
+  env(t, 'VERCEL_ENV', 'production');
+  env(t, 'TELEGRAM_BOT_TOKEN', 'mock-only');
+  env(t, 'TELEGRAM_CHAT_ID', 'mock-only');
+  env(t, 'SOCCERTREND_SUPABASE_SECRET_KEY', 'mock-only');
+  env(t, 'SUPABASE_URL', 'https://db.test');
+  const row = { match_id: id, message_id: null, home: 'Home', away: 'Away', start_home_goals: 1,
+    start_away_goals: 0, market: 'Over 1.5', signal_minute: 60, score: 90, corners: 10, touches: 21, big_chances: 1 };
+  let valid = false, reserved = false, sent = 0, saved;
+  const fetch = (input, options) => {
+    const url = new URL(input);
+    if (url.hostname === 'local.test') {
+      assert.equal(url.searchParams.get('readOnly'), '1');
+      return Response.json({ success: true, matchId: id, signalEligible: valid, signalRecent15: recent,
+        homeGoals: 1, awayGoals: 0 });
+    }
+    if (url.hostname === 'api.telegram.org') {
+      assert.ok(url.pathname.endsWith('/sendMessage'));
+      assert.match(JSON.parse(options.body).text, /4 tiri.*2 in porta/);
+      sent++;
+      return Response.json({ ok: true, result: { message_id: 123 } });
+    }
+    assert.equal(url.hostname, 'db.test');
+    if (options?.method === 'POST') {
+      if (reserved) return Response.json({ code: '23505' }, { status: 409 });
+      reserved = true;
+      return new Response(null, { status: 204 });
+    }
+    if (options?.method === 'PATCH') {
+      saved = JSON.parse(options.body);
+      return new Response(null, { status: 204 });
+    }
+    if (url.searchParams.get('match_id') === 'eq.' + id) return Response.json([row]);
+    return Response.json([]);
+  };
+  const path = require.resolve('../api/soccertrend-betfair-enhancer');
+  const digest = crypto.createHash('sha256').update('mock-only').digest('hex');
+  const source = fs.readFileSync(path, 'utf8').replace(/(const ENHANCER_KEY_SHA256=)'[^']+'/,
+    "$1'" + digest + "'");
+  const sandbox = { require: createRequire(path), module: { exports: {} }, Buffer, process, fetch };
+  vm.runInNewContext(source, sandbox);
+  const entry = quote => sandbox.module.exports({
+    method: 'POST', headers: { host: 'local.test', 'x-enhancer-key': 'mock-only' },
+    body: { action: 'edit', match_id: id, quote }
+  }, res());
+  assert.equal((await entry(1.49)).body.entryNow, false);
+  assert.equal((await entry(1.50)).code, 409);
+  assert.equal(reserved, false);
+  valid = true;
+  const attempts = await Promise.all([entry(1.50), entry(1.50)]);
+  assert.deepEqual(attempts.map(r => r.code).sort(), [200, 409]);
+  assert.equal(sent, 1);
+  assert.deepEqual(saved, { message_id: 1000000123, score: 900150 });
+});

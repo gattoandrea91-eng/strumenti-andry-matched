@@ -130,7 +130,7 @@ if(detail?.degraded){
   }
   $('stateValue').textContent=rtgTrusted?'RTG LIVE':'STATISTICHE PARZIALI';
   $('stateValue').style.color='var(--yellow)';
-  $('stateSub').textContent=rtgTrusted?'RTG originale ripristinato con dati live verificati. Segnali automatici sospesi.':'RTG in attesa di statistiche live complete e verificate.';
+  $('stateSub').textContent=rtgTrusted?'RTG originale con dati live verificati.':'RTG in attesa di statistiche live complete e verificate.';
   for(const id of ['checkRtg','checkMinute','checkSot','checkPoss','checkMomentum'])setCheck(id,false);
   for(const id of ['rShotsH','rShotsA','rSotH','rSotA','rCornerH','rCornerA','rPossH','rPossA'])$(id).textContent='N/D';
   const bridgeShots=detail?.bridgeLive===true&&Array.isArray(detail?.shotmap?.shots)?detail.shotmap.shots:null;
@@ -145,7 +145,7 @@ if(detail?.degraded){
       $('rSotH').textContent=home.filter(x=>x.isOnTarget).length;
       $('rSotA').textContent=away.filter(x=>x.isOnTarget).length;
     }
-    $('stateSub').textContent='Bridge PitchAPI live: tiri recenti da shotmap. Analisi automatica ancora sospesa.';
+    $('stateSub').textContent='PitchAPI live: tiri recenti rilevati dagli eventi.';
     $('historyInfo').textContent='Shotmap live PitchAPI • altri dati parziali';
   } else if(recent15?.available===true&&recent15?.method==='ESPN_SNAPSHOT_DELTA'){
     for(const [h,a,metric] of [
