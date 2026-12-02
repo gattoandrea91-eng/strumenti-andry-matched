@@ -1,4 +1,4 @@
-const { pitchSample, advancedHistory } = require('../lib/live-history');
+const { liveSample, advancedHistory } = require('../lib/live-history');
 const { pitchRecent15 } = require('../lib/soccertrend-signal');
 const crypto = require('crypto');
 const FOTMOB_BASE = "https://www.fotmob.com/api/data";
@@ -495,6 +495,7 @@ async function collectEspnSnapshots(list){
   const collected=results.filter(item=>item.status==='fulfilled').map(item=>item.value);
   return {scanned:items.length,recorded:collected.filter(x=>x.snapshotStored).length,
     advancedCovered:collected.filter(x=>x.rtg!=null).length,
+    partialCovered:collected.filter(x=>x.rtg==null&&x.partialRtg!=null).length,
     errors:results.length-collected.length+collected.filter(x=>x.snapshotError).length};
 }
 async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
@@ -517,7 +518,7 @@ async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
     }
   }catch(_pitchError){/* ESPN core and snapshot stats unaffected by PitchAPI */}
   const minute=liveMinuteNumber(String(liveMatch?.minute||liveMinute||''))||0;
-  const advanced=supplemental?.extra?pitchSample(stats):null;
+  const advanced=liveSample(stats,!!supplemental?.extra);
   try{
     snapshots=await espnRecentSnapshot(id,minute,stats,
       liveMatch?.started===true&&liveMatch?.finished!==true&&liveMatch?.cancelled!==true,readOnly,advanced);
@@ -531,7 +532,7 @@ async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
   return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,
     minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
     stats:stats||{},statsAvailable:availability,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
-    recent15:snapshotRecent,signalRecent15,signalEligible:!!signalRecent15,rtg:advanced?.rtg??null,
+    recent15:snapshotRecent,signalRecent15,signalEligible:!!signalRecent15,rtg:advanced?.rtg??null,partialRtg:advanced?.partialRtg??null,
     advancedHistory:snapshots.points,snapshotStored:snapshots.stored,snapshotError,
     homeGoals:liveMatch?.homeGoals??null,awayGoals:liveMatch?.awayGoals??null,
     supplementalSource:supplemental?.extra?'PITCHAPI':null,
