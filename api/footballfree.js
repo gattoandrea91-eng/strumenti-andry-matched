@@ -450,7 +450,7 @@ function recentPair(now,then,key){
   const home=now[key+'_home']-then[key+'_home'],away=now[key+'_away']-then[key+'_away'];
   return home<0||away<0?null:{home,away,total:home+away,available:true};
 }
-async function espnRecentSnapshot(matchId,minute,stats,live){
+async function espnRecentSnapshot(matchId,minute,stats,live,readOnly=false){
   const current=snapshotCounters(stats);
   if(!live||!current||!Number.isInteger(minute)||minute<1||minute>120)return null;
   const now=Date.now();
@@ -460,16 +460,16 @@ async function espnRecentSnapshot(matchId,minute,stats,live){
   const rows=await snapshotRest(recentPath)||[];
   const previous=rows[0]||null;
   // Avoid repeated DB writes on each dashboard refresh.
-  if(!previous||now-Date.parse(previous.observed_minute)>=60000){
+  if(!readOnly&&(!previous||now-Date.parse(previous.observed_minute)>=60000)){
     await snapshotRest(ESPN_SNAPSHOT_TABLE,'POST',{
       match_id:matchId,observed_minute:new Date(now).toISOString(),
       match_minute:minute,...current});
   }
-  // 12–18 minutes on the match clock, and <=25 minutes wall clock, to avoid stale baselines.
+  // 12–15 minutes on the match clock, and <=25 minutes wall clock, to avoid stale baselines.
   const baseline=rows.filter(r=>{
     const gameGap=minute-Number(r.match_minute);
     const clockGap=(now-Date.parse(r.observed_minute))/60000;
-    return gameGap>=12&&gameGap<=18&&clockGap>=10&&clockGap<=25;
+    return gameGap>=12&&gameGap<=15&&clockGap>=10&&clockGap<=25;
   }).sort((a,b)=>Math.abs(minute-Number(a.match_minute)-15)-Math.abs(minute-Number(b.match_minute)-15)||
     Math.abs((now-Date.parse(a.observed_minute))/60000-15)-Math.abs((now-Date.parse(b.observed_minute))/60000-15))[0];
   if(!baseline)return null;
@@ -506,10 +506,10 @@ async function espnDetail(id,liveMinute,readOnly=false){
     const listing=await espnCurrentList();
     liveMatch=listing.allMatches.find(x=>x.matchId===id)||null;
   }catch(_error){/* ESPN details remain usable without scoreboard */}
-  const minuteForSnapshot=liveMinuteNumber(String(liveMinute||''))||0;
+  const minuteForSnapshot=liveMinuteNumber(String(liveMatch?.minute||liveMinute||''))||0;
   try{
-    if(!readOnly)snapshotRecent=await espnRecentSnapshot(id,minuteForSnapshot,stats,
-      liveMatch?.started===true&&liveMatch?.finished!==true&&liveMatch?.cancelled!==true);
+    snapshotRecent=await espnRecentSnapshot(id,minuteForSnapshot,stats,
+      liveMatch?.started===true&&liveMatch?.finished!==true&&liveMatch?.cancelled!==true,readOnly);
   }catch(_snapshotError){/* Snapshot collection is independent of PitchAPI */}
   try{
     supplemental=await pitchSupplement(liveMatch);
@@ -524,7 +524,7 @@ async function espnDetail(id,liveMinute,readOnly=false){
   for(const key of ['totalShots','shotsOnTarget','corners','possession','touchesBox','bigChances'])
     availability[key]=stats?.[key]?.available===true;
   const hasStats=Object.values(availability).some(Boolean);
-  const signalRecent15=pitchRecent15(liveMatch,supplemental,stats,liveMinuteNumber(String(liveMatch?.minute||'')));
+  const signalRecent15=pitchRecent15(liveMatch,supplemental,stats,liveMinuteNumber(String(liveMatch?.minute||'')),snapshotRecent);
   return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,
     minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
     stats:stats||{},statsAvailable:availability,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
