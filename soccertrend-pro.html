@@ -83,8 +83,8 @@ function renderRecentAdvanced(id,minute,data){
     });
   }
 }
-function serverRtgHistory(data,minute,rtg,field='rtg'){
-  const points=new Map((data.advancedHistory||[]).filter(p=>Number.isFinite(p[field])&&p.minute<=minute).map(p=>[p.minute,{minute:p.minute,rtg:p[field]}]));
+function serverRtgHistory(data,minute,rtg,field='rtg',withXg=false){
+  const points=new Map((data.advancedHistory||[]).filter(p=>Number.isFinite(p[field])&&p.minute<=minute&&(field!=='partialRtg'||withXg===Number.isFinite(p.xgBonus))).map(p=>[p.minute,{minute:p.minute,rtg:p[field]}]));
   if(Number.isFinite(rtg)&&minute>0)points.set(minute,{minute,rtg});
   return [...points.values()].sort((a,b)=>a.minute-b.minute);
 }
@@ -115,6 +115,7 @@ if(detail?.degraded){
     }
   }
   const partial=rtgTrusted||!Number.isFinite(detail.partialRtg)?null:detail.partialRtg;
+  const withXg=partial!==null&&Number.isFinite(detail.xgBonus);
   if(rtgTrusted){
     $('rtg').textContent=rtg.toFixed(1);
     const previous=history.length>1?history[Math.max(0,history.length-4)].rtg:rtg;
@@ -122,7 +123,7 @@ if(detail?.degraded){
     $('rtgTrend').innerHTML='<span>'+(change>1?'↗':change<-1?'↘':'→')+'</span><span>'+(change>1?'crescente':change<-1?'calo':'stabile')+'</span>';
   }else{
     $('rtg').textContent=partial===null?'N/D':partial.toFixed(1);
-    $('rtgTrend').textContent=partial===null?'RTG in attesa di dati completi':'RTG parziale · 4 statistiche';
+    $('rtgTrend').textContent=partial===null?'RTG in attesa di dati completi':withXg?'xG '+(s.expectedGoals.home+s.expectedGoals.away).toFixed(2)+' · bonus +'+detail.xgBonus.toFixed(1):'RTG parziale · 4 statistiche';
   }
   $('stateValue').textContent=rtgTrusted?'RTG LIVE':partial===null?'STATISTICHE PARZIALI':'RTG PARZIALE';
   $('stateValue').style.color='var(--yellow)';
@@ -155,10 +156,10 @@ if(detail?.degraded){
     $('historyInfo').textContent='Ultimi 15′ stimati da campioni ESPN';
   }
   $('predTeam').textContent='Analisi sospesa';$('predPct').textContent='N/D';
-  const chartHistory=partial===null?history:serverRtgHistory(detail,min,partial,'partialRtg');
+  const chartHistory=partial===null?history:serverRtgHistory(detail,min,partial,'partialRtg',withXg);
   if(chartHistory.length)$('historyInfo').textContent=chartHistory.length+' rilevazioni';
   else if(!bridgeShots?.length)$('historyInfo').textContent=recent15?.available===true?'Ultimi 15′ stimati da campioni ESPN':'Ultimi 15′: raccolta dati in corso';
-  $('rtgChartTitle').textContent=partial===null?'RTG — ANDAMENTO MINUTO PER MINUTO':'RTG PARZIALE — ANDAMENTO';
+  $('rtgChartTitle').textContent=partial===null?'RTG — ANDAMENTO MINUTO PER MINUTO':withXg?'RTG PARZIALE + xG — ANDAMENTO':'RTG PARZIALE — ANDAMENTO';
   renderRtgChart(chartHistory);
   renderMomentum(detail?.bridgeLive===true?detail?.momentum?.history||[]:[],m,
     detail?.bridgeLive===true?'PITCHAPI_LIVE':'UNAVAILABLE');
