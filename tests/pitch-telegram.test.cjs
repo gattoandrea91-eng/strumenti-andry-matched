@@ -130,3 +130,35 @@ test('uses a measured inner window when shot events are absent, without extrapol
   assert.equal(pitchRecent15(match, absent, stats, 60, { ...counters, fromMinute: 44 }), null);
   assert.equal(pitchRecent15(match, absent, stats, 60, { ...counters, toMinute: 59 }), null);
 });
+
+test('scheduled scanner queues qualified candidates and returns a complete result', async t => {
+  env(t, 'VERCEL_ENV', 'production');
+  env(t, 'SOCCERTREND_SUPABASE_SECRET_KEY', 'mock-only');
+  env(t, 'SUPABASE_URL', 'https://db.test');
+  const rows=[];
+  t.mock.method(globalThis,'fetch',(input,options)=>{
+    const url=new URL(input);
+    if(url.hostname==='local.test'){
+      if(!url.searchParams.has('matchId'))return Response.json({success:true,liveMatches:[match],allMatches:[match]});
+      return Response.json({success:true,matchId:id,minute:60,signalEligible:true,homeGoals:1,awayGoals:0,stats,signalRecent15:recent});
+    }
+    assert.equal(url.hostname,'db.test');
+    if(options?.method==='POST'){
+      const row=JSON.parse(options.body);
+      rows.push(row);
+      return Response.json([row]);
+    }
+    if(options?.method==='DELETE')return new Response(null,{status:204});
+    if(url.searchParams.get('match_id')?.startsWith('eq.DAILY_REPORT_'))return Response.json([{score:0}]);
+    if(url.searchParams.has('or'))return Response.json(rows);
+    return Response.json([]);
+  });
+  const result=await scanner({query:{},headers:{host:'local.test'}},res());
+  assert.equal(result.code,200);
+  assert.equal(result.body.qualified,1);
+  assert.deepEqual(result.body.alerts.map(x=>[x.id,x.queued,x.telegramSent]),[[id,true,false]]);
+  assert.equal(rows[0].touches,21);
+  const next=await scanner({query:{},headers:{host:'local.test'}},res());
+  assert.equal(next.body.alerts.length,0);
+  assert.equal(rows.length,1);
+});
