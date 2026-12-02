@@ -198,7 +198,7 @@ async function scanMatches(base,matches,existing=[],dryRun=false){
     const id=String(match.matchId),espn=isEspnId(id),liveMinute=minuteNumber(match.minute);
     const info={id,match:`${match.home} - ${match.away}`,minute:liveMinute};
     try{
-      const detail=await getJson(`${base}/api/footballfree?matchId=${encodeURIComponent(id)}&liveMinute=${liveMinute}${dryRun?'&readOnly=1':''}`);
+      const detail=await getJson(`${base}/api/footballfree?matchId=${encodeURIComponent(id)}&liveMinute=${liveMinute}${(espn||dryRun)?'&readOnly=1':''}`);
       if(espn&&!pitchCandidate(detail,id,match.homeGoals,match.awayGoals)){
         return {info:{...info,exclusionReason:'pitchapi_verified_stats_required'}};
       }

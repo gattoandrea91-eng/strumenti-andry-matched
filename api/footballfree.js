@@ -1,3 +1,4 @@
+const { pitchSample, advancedHistory } = require('../lib/live-history');
 const { pitchRecent15 } = require('../lib/soccertrend-signal');
 const crypto = require('crypto');
 const FOTMOB_BASE = "https://www.fotmob.com/api/data";
@@ -400,7 +401,7 @@ async function pitchFixture(espnMatch){
     matching([espnMatch.away,...(espnMatch.awayAliases||[])],m.away_team));
   return matches.length===1?matches[0]:null;
 }
-async function pitchSupplement(espnMatch){
+async function pitchSupplement(espnMatch,collecting=false){
   const chosen=await pitchFixture(espnMatch);
   if(!chosen)return null;
   const live=await pitchJson('/v1/matches/'+encodeURIComponent(chosen.id)+'/live');
@@ -412,8 +413,8 @@ async function pitchSupplement(espnMatch){
   const freshStats=pitchStatistics(live.stats);
   const [data,shotsRaw,momentumRaw]=await Promise.all([
     Object.values(freshStats).every(Boolean)?null:pitchJson(base+'/stats').catch(()=>null),
-    pitchJson(base+'/shots').catch(()=>null),
-    pitchJson(base+'/momentum').catch(()=>null)
+    collecting?null:pitchJson(base+'/shots').catch(()=>null),
+    collecting?null:pitchJson(base+'/momentum').catch(()=>null)
   ]);
   const fallbackStats=pitchStatistics(data?.match_id&&data.match_id!==chosen.id?null:data);
   const extra=Object.fromEntries(Object.entries(freshStats).map(([field,pair])=>[field,pair??fallbackStats[field]]));
@@ -450,20 +451,22 @@ function recentPair(now,then,key){
   const home=now[key+'_home']-then[key+'_home'],away=now[key+'_away']-then[key+'_away'];
   return home<0||away<0?null:{home,away,total:home+away,available:true};
 }
-async function espnRecentSnapshot(matchId,minute,stats,live,readOnly=false){
+async function espnRecentSnapshot(matchId,minute,stats,live,readOnly=false,advanced=null){
   const current=snapshotCounters(stats);
-  if(!live||!current||!Number.isInteger(minute)||minute<1||minute>120)return null;
+  if(!live||!Number.isInteger(minute)||minute<1||minute>120)return {recent:null,points:[],stored:false};
   const now=Date.now();
   const recentPath=ESPN_SNAPSHOT_TABLE+'?match_id=eq.'+encodeURIComponent(matchId)+
-    '&select=observed_minute,match_minute,shots_home,shots_away,sot_home,sot_away,corners_home,corners_away'+
+    '&select=observed_minute,match_minute,shots_home,shots_away,sot_home,sot_away,corners_home,corners_away,advanced'+
     '&order=observed_minute.desc&limit=50';
   const rows=await snapshotRest(recentPath)||[];
   const previous=rows[0]||null;
   // Avoid repeated DB writes on each dashboard refresh.
-  if(!readOnly&&(!previous||now-Date.parse(previous.observed_minute)>=60000)){
-    await snapshotRest(ESPN_SNAPSHOT_TABLE,'POST',{
-      match_id:matchId,observed_minute:new Date(now).toISOString(),
-      match_minute:minute,...current});
+  let stored=false;
+  if(current&&!readOnly&&(!previous||now-Date.parse(previous.observed_minute)>=60000)){
+    const row={match_id:matchId,observed_minute:new Date(now).toISOString(),match_minute:minute,...current,
+      ...(advanced?{advanced}:{})};
+    stored=await snapshotRest(ESPN_SNAPSHOT_TABLE,'POST',row)===true;
+    if(stored)rows.unshift(row);
   }
   // 12–15 minutes on the match clock, and <=25 minutes wall clock, to avoid stale baselines.
   const baseline=rows.filter(r=>{
@@ -472,47 +475,41 @@ async function espnRecentSnapshot(matchId,minute,stats,live,readOnly=false){
     return gameGap>=12&&gameGap<=15&&clockGap>=10&&clockGap<=25;
   }).sort((a,b)=>Math.abs(minute-Number(a.match_minute)-15)-Math.abs(minute-Number(b.match_minute)-15)||
     Math.abs((now-Date.parse(a.observed_minute))/60000-15)-Math.abs((now-Date.parse(b.observed_minute))/60000-15))[0];
-  if(!baseline)return null;
+  const points=advancedHistory(rows);
+  if(!baseline||!current)return {recent:null,points,stored};
   const shots=recentPair(current,baseline,'shots'),sot=recentPair(current,baseline,'sot'),corners=recentPair(current,baseline,'corners');
-  if(!shots||!sot||!corners||sot.total>shots.total)return null;
-  return {available:true,method:'ESPN_SNAPSHOT_DELTA',approximate:true,
+  if(!shots||!sot||!corners||sot.total>shots.total)return {recent:null,points,stored};
+  return {points,stored,recent:{available:true,method:'ESPN_SNAPSHOT_DELTA',approximate:true,
     fromMinute:Number(baseline.match_minute),toMinute:minute,shots:shots.total,shotsOnTarget:sot.total,
     shotsByTeam:shots,shotsOnTargetByTeam:sot,cornersByTeam:corners,corners:corners.total,
-    bigChances:null,xg:null};
+    bigChances:null,xg:null}};
 }
-// Read-only collection: no Telegram signals and no betting records are modified.
+// Scheduled collection only writes match measurements.
 async function collectEspnSnapshots(list){
   const active=(list?.liveMatches||[]).filter(m=>espnId(m.matchId)&&Number(m.minute)>0&&Number(m.minute)<=120);
-  const items=active.slice(0,14);
-  const results=await Promise.allSettled(items.map(async match=>{
-    const parsed=espnId(match.matchId);
-    const summary=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
-    const stats=espnStats(summary);
-    const recent=await espnRecentSnapshot(match.matchId,Number(match.minute),stats,true);
-    return {matchId:match.matchId,recentAvailable:recent?.available===true};
-  }));
-  return {scanned:items.length,recorded:results.filter(x=>x.status==='fulfilled').length,
-    recentReady:results.filter(x=>x.status==='fulfilled'&&x.value.recentAvailable).length,
-    errors:results.filter(x=>x.status==='rejected').length};
+  const items=active.slice(0,14),results=[];
+  for(let i=0;i<items.length;i+=5){
+    results.push(...await Promise.allSettled(items.slice(i,i+5).map(match=>
+      espnDetail(match.matchId,match.minute,false,match))));
+  }
+  const collected=results.filter(item=>item.status==='fulfilled').map(item=>item.value);
+  return {scanned:items.length,recorded:collected.filter(x=>x.snapshotStored).length,
+    advancedCovered:collected.filter(x=>x.rtg!=null).length,
+    errors:results.length-collected.length+collected.filter(x=>x.snapshotError).length};
 }
-async function espnDetail(id,liveMinute,readOnly=false){
+async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
   const parsed=espnId(id);if(!parsed)throw Error('ID ESPN non valido');
   const data=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
   const stats=espnStats(data)||{};
   let supplemental=null;
-  let snapshotRecent=null;
-  let liveMatch=null;
-  try{
+  let snapshots={recent:null,points:[],stored:false},snapshotError=false;
+  let liveMatch=knownMatch;
+  if(!knownMatch)try{
     const listing=await espnCurrentList();
     liveMatch=listing.allMatches.find(x=>x.matchId===id)||null;
   }catch(_error){/* ESPN details remain usable without scoreboard */}
-  const minuteForSnapshot=liveMinuteNumber(String(liveMatch?.minute||liveMinute||''))||0;
   try{
-    snapshotRecent=await espnRecentSnapshot(id,minuteForSnapshot,stats,
-      liveMatch?.started===true&&liveMatch?.finished!==true&&liveMatch?.cancelled!==true,readOnly);
-  }catch(_snapshotError){/* Snapshot collection is independent of PitchAPI */}
-  try{
-    supplemental=await pitchSupplement(liveMatch);
+    supplemental=await pitchSupplement(liveMatch,!!knownMatch);
     if(supplemental?.extra){
       for(const [field,pair] of Object.entries(supplemental.extra)){
         if(pair?.available===true&&(field==='touchesBox'||field==='bigChances'||stats[field]?.available!==true))stats[field]=pair;
@@ -520,6 +517,12 @@ async function espnDetail(id,liveMinute,readOnly=false){
     }
   }catch(_pitchError){/* ESPN core and snapshot stats unaffected by PitchAPI */}
   const minute=liveMinuteNumber(String(liveMatch?.minute||liveMinute||''))||0;
+  const advanced=supplemental?.extra?pitchSample(stats):null;
+  try{
+    snapshots=await espnRecentSnapshot(id,minute,stats,
+      liveMatch?.started===true&&liveMatch?.finished!==true&&liveMatch?.cancelled!==true,readOnly,advanced);
+  }catch{snapshotError=true;}
+  const snapshotRecent=snapshots.recent;
   const availability={};
   for(const key of ['totalShots','shotsOnTarget','corners','possession','touchesBox','bigChances'])
     availability[key]=stats?.[key]?.available===true;
@@ -528,7 +531,8 @@ async function espnDetail(id,liveMinute,readOnly=false){
   return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,
     minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
     stats:stats||{},statsAvailable:availability,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
-    recent15:snapshotRecent,signalRecent15,signalEligible:!!signalRecent15,rtg:null,
+    recent15:snapshotRecent,signalRecent15,signalEligible:!!signalRecent15,rtg:advanced?.rtg??null,
+    advancedHistory:snapshots.points,snapshotStored:snapshots.stored,snapshotError,
     homeGoals:liveMatch?.homeGoals??null,awayGoals:liveMatch?.awayGoals??null,
     supplementalSource:supplemental?.extra?'PITCHAPI':null,
     supplementalAgeSeconds:supplemental?.ageSeconds??null,
