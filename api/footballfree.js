@@ -560,6 +560,7 @@ async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
     bridgeLive:!!supplemental,bridgeMatchId:supplemental?.matchId||null};
 }
 module.exports=async(req,res)=>{try{
+  if(req.query.liveFeed==='1')return await require('../lib/soccertrend-live-feed')(req,res,module.exports);
   if(String(req.query?.bridgeTest||'')==='1'){
     return require('../betmatrix-bridge-handler')(req,res,{espnCurrentList,pitchFixture,pitchStatistics});
   }
