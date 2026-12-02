@@ -1,5 +1,5 @@
 const { liveSample, advancedHistory } = require('../lib/live-history');
-const { pitchRecent15 } = require('../lib/soccertrend-signal');
+const { pitchRecent15, compatibleRecent15 } = require('../lib/soccertrend-signal');
 const crypto = require('crypto');
 const FOTMOB_BASE = "https://www.fotmob.com/api/data";
 
@@ -534,7 +534,7 @@ async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
   return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,
     minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
     stats:stats||{},statsAvailable:availability,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
-    recent15:snapshotRecent,signalRecent15,signalEligible:!!signalRecent15,rtg:advanced?.rtg??null,partialRtg:advanced?.partialRtg??null,xgBonus:advanced?.xgBonus??null,
+    recent15:compatibleRecent15(signalRecent15,snapshotRecent,stats,snapshots.points),signalRecent15,signalEligible:!!signalRecent15,rtg:advanced?.rtg??null,partialRtg:advanced?.partialRtg??null,xgBonus:advanced?.xgBonus??null,
     advancedHistory:snapshots.points,snapshotStored:snapshots.stored,snapshotError,
     homeGoals:liveMatch?.homeGoals??null,awayGoals:liveMatch?.awayGoals??null,
     supplementalSource:supplemental?.extra?'PITCHAPI':null,

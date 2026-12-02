@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { createRequire } = require('node:module');
 const scanner = require('../api/telegram-signals');
-const { pitchRecent15, isMatchRow } = require('../lib/soccertrend-signal');
+const { pitchRecent15, isMatchRow, compatibleRecent15 } = require('../lib/soccertrend-signal');
 const id = 'espn:all:401936053';
 const match = { matchId: id, started: true, homeGoals: 1, awayGoals: 0, home: 'Home', away: 'Away', minute: '60' };
 const pair = (home, away) => ({ home, away, total: home + away, available: true });
@@ -161,4 +161,14 @@ test('scheduled scanner queues qualified candidates and returns a complete resul
   const next=await scanner({query:{},headers:{host:'local.test'}},res());
   assert.equal(next.body.alerts.length,0);
   assert.equal(rows.length,1);
+});
+
+test('the legacy VPS field receives measured shots and only matched big-chance counts', () => {
+  const now=Date.UTC(2026,11,2,12);
+  const old={method:'ESPN_SNAPSHOT_DELTA',fromMinute:45,toMinute:60,shots:2,shotsOnTarget:1};
+  const baseline={minute:45,at:now-15*60000,bigChances:[0,0]};
+  assert.equal(compatibleRecent15(recent,old,stats,[],now).shots,4);
+  assert.equal(compatibleRecent15(recent,old,stats,[baseline],now).bigChances,1);
+  assert.equal(compatibleRecent15(recent,old,stats,[{...baseline,bigChances:[0,2]}],now).bigChances,null);
+  assert.equal(compatibleRecent15(null,old,stats,[baseline],now),old);
 });
