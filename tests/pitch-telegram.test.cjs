@@ -78,12 +78,15 @@ test('enhancer sends once at a valid quote and records the confirmed message', a
     const url = new URL(input);
     if (url.hostname === 'local.test') {
       assert.equal(url.searchParams.get('readOnly'), '1');
-      return Response.json({ success: true, matchId: id, signalEligible: valid, signalRecent15: recent,
+      return Response.json({ success: true, matchId: id, signalEligible: valid, signalRecent15: { ...recent, method: 'MEASURED_ATTACKING_WINDOW', xg: 0.6, onTarget5: 1 },
         homeGoals: 1, awayGoals: 0 });
     }
     if (url.hostname === 'api.telegram.org') {
       assert.ok(url.pathname.endsWith('/sendMessage'));
-      assert.match(JSON.parse(options.body).text, /4 tiri.*2 in porta/);
+      const message = JSON.parse(options.body).text;
+      assert.match(message, /4 tiri.*2 in porta/);
+      assert.match(message, /xG: <b>0.60/);
+      assert.doesNotMatch(message, /Big chances/);
       sent++;
       return Response.json({ ok: true, result: { message_id: 123 } });
     }
@@ -171,4 +174,39 @@ test('the legacy VPS field receives measured shots and only matched big-chance c
   assert.equal(compatibleRecent15(recent,old,stats,[baseline],now).bigChances,1);
   assert.equal(compatibleRecent15(recent,old,stats,[{...baseline,bigChances:[0,2]}],now).bigChances,null);
   assert.equal(compatibleRecent15(null,old,stats,[baseline],now),old);
+});
+
+test('fallback scores measured attacking data and retains the pressure gate', async t => {
+  const { fallbackRecent15, attackingBonus } = require('../lib/soccertrend-signal');
+  const partial = { ...stats, totalShots: pair(9, 8), shotsOnTarget: pair(3, 3), corners: pair(4, 3),
+    touchesBox: null, bigChances: null };
+  const counters = { method: 'ESPN_SNAPSHOT_DELTA', available: true, fromMinute: 47, toMinute: 60,
+    shots: 4, shotsOnTarget: 2, corners: 2 };
+  const values = { recentXg: { ...pair(0.65, 0.1), minutes: 13 }, recentOnTarget: pair(1, 0),
+    recentInsideBox: pair(2, 1) };
+  assert.equal(fallbackRecent15(match, stats, 60, counters, values), null);
+  assert.equal(fallbackRecent15({ ...match, finished: true }, partial, 60, counters, values), null);
+  assert.equal(fallbackRecent15(match, partial, 60, { ...counters, toMinute: 59 }, values), null);
+  assert.equal(attackingBonus(fallbackRecent15(match, partial, 60, counters, values)), 10);
+  let window = fallbackRecent15(match, partial, 60, counters, {});
+  assert.equal(window.xg, null);
+  assert.equal(attackingBonus(window), 0);
+  env(t, 'VERCEL_ENV', 'preview');
+  t.mock.method(globalThis, 'fetch', input => {
+    const url = new URL(input);
+    assert.equal(url.host, 'local.test');
+    if (!url.searchParams.has('matchId')) return Response.json({ success: true, liveMatches: [match, match] });
+    assert.equal(url.searchParams.get('readOnly'), '1');
+    return Response.json({ success: true, matchId: id, minute: 60, signalEligible: true,
+      homeGoals: 1, awayGoals: 0, stats: partial, signalRecent15: window });
+  });
+  const call = () => scanner({ query: { dryRun: '1' }, headers: { host: 'local.test' } }, res());
+  assert.equal((await call()).body.checked[0].exclusionReason, 'score_below_84');
+  window = fallbackRecent15(match, partial, 60, counters, values);
+  const result = await call();
+  assert.equal(result.body.qualified, 1);
+  assert.equal(result.body.checked[0].attackingBonus, 10);
+  assert.equal(result.body.checked[0].recentMethod, 'MEASURED_ATTACKING_WINDOW');
+  window = { ...window, shotsOnTarget: 1 };
+  assert.equal((await call()).body.checked[0].exclusionReason, 'recent15_pressure_unconfirmed');
 });
