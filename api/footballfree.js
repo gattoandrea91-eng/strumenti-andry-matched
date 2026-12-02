@@ -344,13 +344,12 @@ function pitchPair(item){
   return {home,away,total:home+away,available:true};
 }
 function pitchStatistics(data){
-  const all=(data?.periods||[]).find(p=>String(p.period).toLowerCase()==='all');
-  if(!all)return null;
-  const items=(all.groups||[]).flatMap(g=>g.items||[]);
-  const lookup=(...keys)=>pitchPair(items.find(x=>keys.includes(normPitchName(x.key).replace(/ /g,''))));
+  const all=(Array.isArray(data?.periods)?data.periods:[]).find(p=>String(p.period).toLowerCase()==='all');
+  const items=Array.isArray(data)?data:(all?.groups||[]).flatMap(g=>g.items||[]);
+  const lookup=(...keys)=>pitchPair(items.find(x=>keys.includes(normPitchName(x.key||x.title).replace(/ /g,''))));
   return {
-    touchesBox:lookup('touchesoppbox','touchesinoppositionbox'),
-    bigChances:lookup('bigchance','bigchances','bigchancescreated'),
+    touchesBox:lookup('touchesoppbox','touchesinoppositionbox','touchesinoppbox'),
+    bigChances:lookup('bigchance','bigchances','bigchancecreated','bigchancescreated'),
     totalShots:lookup('totalshots'),
     shotsOnTarget:lookup('shotsontarget'),
     corners:lookup('corners','woncorners','cornerkicks'),
@@ -382,7 +381,7 @@ function pitchMomentum(raw){
     .filter(p=>Number.isFinite(p.minute)&&Number.isFinite(p.value)&&p.minute>=0&&p.minute<=130);
   return values.length?values.slice(-130):[];
 }
-async function pitchSupplement(espnMatch){
+async function pitchFixture(espnMatch){
   if(!espnMatch||!process.env.PITCHAPI_KEY)return null;
   const started=Date.parse(espnMatch.utcTime||'');
   if(!Number.isFinite(started))return null;
@@ -396,19 +395,26 @@ async function pitchSupplement(espnMatch){
   const matches=exact.length?exact:sameKickoff.filter(m=>
     matching([espnMatch.home,...(espnMatch.homeAliases||[])],m.home_team)&&
     matching([espnMatch.away,...(espnMatch.awayAliases||[])],m.away_team));
-  if(matches.length!==1)return null;
-  const chosen=matches[0];
+  return matches.length===1?matches[0]:null;
+}
+async function pitchSupplement(espnMatch){
+  const chosen=await pitchFixture(espnMatch);
+  if(!chosen)return null;
   const live=await pitchJson('/v1/matches/'+encodeURIComponent(chosen.id)+'/live');
   const age=live?.age_seconds;
   if(live?.live!==true||live?.stale!==false||age===null||age===undefined||
+    (live.match_id!=null&&live.match_id!==chosen.id)||
     !Number.isFinite(Number(age))||Number(age)<0||Number(age)>240)return null;
   const base='/v1/matches/'+encodeURIComponent(chosen.id);
+  const freshStats=pitchStatistics(live.stats);
   const [data,shotsRaw,momentumRaw]=await Promise.all([
-    pitchJson(base+'/stats').catch(()=>null),
+    Object.values(freshStats).every(Boolean)?null:pitchJson(base+'/stats').catch(()=>null),
     pitchJson(base+'/shots').catch(()=>null),
     pitchJson(base+'/momentum').catch(()=>null)
   ]);
-  const extra=pitchStatistics(data),shotmap=pitchShotmap(shotsRaw,chosen);
+  const fallbackStats=pitchStatistics(data?.match_id&&data.match_id!==chosen.id?null:data);
+  const extra=Object.fromEntries(Object.entries(freshStats).map(([field,pair])=>[field,pair??fallbackStats[field]]));
+  const shotmap=pitchShotmap(shotsRaw,chosen);
   const momentum=pitchMomentum(momentumRaw);
   if(!extra?.touchesBox&&!extra?.bigChances&&!shotmap&&!momentum.length)return null;
   return {extra,shotmap,momentum,matchId:chosen.id,ageSeconds:Number(age)};
@@ -529,7 +535,7 @@ async function espnDetail(id,liveMinute){
 }
 module.exports=async(req,res)=>{try{
   if(String(req.query?.bridgeTest||'')==='1'){
-    return require('../betmatrix-bridge-handler')(req,res);
+    return require('../betmatrix-bridge-handler')(req,res,{espnCurrentList,pitchFixture,pitchStatistics});
   }
   const matchId=String(req.query.matchId||"").trim();
   if(espnId(matchId)){
