@@ -53,7 +53,7 @@ test('dry run qualifies a measured ESPN signal and rejects a scoreboard mismatch
   const first = await call();
   assert.equal(first.body.qualified, 1);
   assert.equal(first.body.candidates, 1);
-  assert.ok(first.body.checked[0].score >= 84);
+  assert.ok(first.body.checked[0].score >= 78);
   assert.equal(mocked.mock.calls.length, 2);
   verified = false;
   assert.equal((await call()).body.qualified, 0);
@@ -178,7 +178,7 @@ test('the legacy VPS field receives measured shots and only matched big-chance c
 
 test('fallback scores measured attacking data and retains the pressure gate', async t => {
   const { fallbackRecent15, attackingBonus } = require('../lib/soccertrend-signal');
-  const partial = { ...stats, totalShots: pair(9, 8), shotsOnTarget: pair(3, 3), corners: pair(4, 3),
+  const partial = { ...stats, totalShots: pair(9, 8), shotsOnTarget: pair(3, 3), corners: pair(3, 2),
     touchesBox: null, bigChances: null };
   const counters = { method: 'ESPN_SNAPSHOT_DELTA', available: true, fromMinute: 47, toMinute: 60,
     shots: 4, shotsOnTarget: 2, corners: 2 };
@@ -201,7 +201,7 @@ test('fallback scores measured attacking data and retains the pressure gate', as
       homeGoals: 1, awayGoals: 0, stats: partial, signalRecent15: window });
   });
   const call = () => scanner({ query: { dryRun: '1' }, headers: { host: 'local.test' } }, res());
-  assert.equal((await call()).body.checked[0].exclusionReason, 'score_below_84');
+  assert.equal((await call()).body.checked[0].exclusionReason, 'score_below_78');
   window = fallbackRecent15(match, partial, 60, counters, values);
   const result = await call();
   assert.equal(result.body.qualified, 1);
