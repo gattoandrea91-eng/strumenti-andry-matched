@@ -284,12 +284,12 @@ async function espnList(date){
     let minute='';
     if(state==='in'){
       for(const clock of rawClocks){
-        const m=clock.match(/^(\d{1,3})(?::(\d{2}))?(?:\+(\d{1,2}))?['’]?$/);
+        const m=clock.match(/^(\d{1,3})(?::(\d{2}))?['’]?(?:\s*\+\s*(\d{1,2})['’]?)?$/);
         if(m){minute=String(Number(m[1])+Number(m[3]||0));break;}
       }
     }
     const league=String(event.league?.slug||competition.league?.slug||'all').replace(/[^a-z0-9.]/gi,'')||'all';
-    return {matchId:'espn:'+league+':'+event.id,leagueId:league,league:event.league?.name||'',country:'',home:home?.team?.displayName||home?.team?.name||'',away:away?.team?.displayName||away?.team?.name||'',
+    return {matchId:'espn:'+league+':'+event.id,leagueId:league,league:event.league?.name||'',country:'',homeAliases:[home?.team?.name,home?.team?.shortDisplayName],awayAliases:[away?.team?.name,away?.team?.shortDisplayName],home:home?.team?.displayName||home?.team?.name||'',away:away?.team?.displayName||away?.team?.name||'',
       homeGoals:espnNum(home?.score),awayGoals:espnNum(away?.score),started:state==='in'||state==='post',finished:state==='post',cancelled:type.name==='STATUS_CANCELED',score:(home?.score??'')+'-'+(away?.score??''),minute,utcTime:event.date||null};
   }).filter(m=>m.home&&m.away&&m.matchId!=='espn:all:undefined');
   const liveMatches=matches.filter(m=>m.started&&!m.finished&&!m.cancelled&&m.minute);
@@ -313,8 +313,9 @@ function normPitchName(value){
     .replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
 }
 function parsePitchNumber(value){
-  if(value===null||value===undefined||value==='')return null;
-  const number=Number(String(value).replace(',','.'));
+  const raw=String(value??'').trim();
+  if(!/^\d+(?:[.,]\d+)?%?$/.test(raw))return null;
+  const number=Number(raw.replace(',','.').replace('%',''));
   return Number.isFinite(number)&&number>=0?number:null;
 }
 async function pitchSchedule(date){
@@ -335,8 +336,15 @@ function pitchStatistics(data){
   const all=(data?.periods||[]).find(p=>String(p.period).toLowerCase()==='all');
   if(!all)return null;
   const items=(all.groups||[]).flatMap(g=>g.items||[]);
-  const locate=key=>items.find(x=>String(x.key).toLowerCase()===key);
-  return {touchesBox:pitchPair(locate('touches_opp_box')),bigChances:pitchPair(locate('big_chance'))};
+  const lookup=(...keys)=>pitchPair(items.find(x=>keys.includes(normPitchName(x.key).replace(/ /g,''))));
+  return {
+    touchesBox:lookup('touchesoppbox','touchesinoppositionbox'),
+    bigChances:lookup('bigchance','bigchances','bigchancescreated'),
+    totalShots:lookup('totalshots'),
+    shotsOnTarget:lookup('shotsontarget'),
+    corners:lookup('corners','woncorners','cornerkicks'),
+    possession:lookup('ballpossesion','ballpossession','possession','possessionpct')
+  };
 }
 // Normalized PitchAPI shotmap/momentum are included only after a unique team+kickoff
 // match and a verified live, non-stale response. They are never used for alerts.
@@ -358,7 +366,8 @@ function pitchShotmap(raw,fixture){
 }
 function pitchMomentum(raw){
   const points=Array.isArray(raw?.points)?raw.points:[];
-  const values=points.map(p=>({minute:Number(p.minute),value:Number(p.value)}))
+  const values=points.filter(p=>[p?.minute,p?.value].every(value=>value!==null&&value!==undefined&&String(value).trim()!==''))
+    .map(p=>({minute:Number(p.minute),value:Number(p.value)}))
     .filter(p=>Number.isFinite(p.minute)&&Number.isFinite(p.value)&&p.minute>=0&&p.minute<=130);
   return values.length?values.slice(-130):[];
 }
@@ -369,11 +378,13 @@ async function pitchSupplement(espnMatch){
   const dates=[new Date(started-86400000).toISOString().slice(0,10),new Date(started).toISOString().slice(0,10),new Date(started+86400000).toISOString().slice(0,10)];
   const all=(await Promise.all(dates.map(date=>pitchSchedule(date).catch(()=>[])))).flat();
   const unique=new Map(all.map(m=>[m.id,m]));
-  const matches=[...unique.values()].filter(m=>
-    normPitchName(m.home_team?.name)===normPitchName(espnMatch.home)&&
-    normPitchName(m.away_team?.name)===normPitchName(espnMatch.away)&&
-    Number.isFinite(Date.parse(m.time_utc||''))&&
-    Math.abs(Date.parse(m.time_utc)-started)<=30*60000);
+  const sameKickoff=[...unique.values()].filter(m=>/^m_[A-Za-z0-9]{6}$/.test(m.id||'')&&
+    Number.isFinite(Date.parse(m.time_utc||''))&&Math.abs(Date.parse(m.time_utc)-started)<=30*60000);
+  const matching=(aliases,side)=>aliases.map(normPitchName).filter(Boolean).includes(normPitchName(side?.name));
+  const exact=sameKickoff.filter(m=>matching([espnMatch.home],m.home_team)&&matching([espnMatch.away],m.away_team));
+  const matches=exact.length?exact:sameKickoff.filter(m=>
+    matching([espnMatch.home,...(espnMatch.homeAliases||[])],m.home_team)&&
+    matching([espnMatch.away,...(espnMatch.awayAliases||[])],m.away_team));
   if(matches.length!==1)return null;
   const chosen=matches[0];
   const live=await pitchJson('/v1/matches/'+encodeURIComponent(chosen.id)+'/live');
@@ -467,7 +478,7 @@ async function collectEspnSnapshots(list){
 async function espnDetail(id,liveMinute){
   const parsed=espnId(id);if(!parsed)throw Error('ID ESPN non valido');
   const data=await espnFetch('/'+parsed.league+'/summary?event='+parsed.event);
-  const stats=espnStats(data);
+  const stats=espnStats(data)||{};
   let supplemental=null;
   let snapshotRecent=null;
   let liveMatch=null;
@@ -482,12 +493,13 @@ async function espnDetail(id,liveMinute){
   }catch(_snapshotError){/* Snapshot collection is independent of PitchAPI */}
   try{
     supplemental=await pitchSupplement(liveMatch);
-    if(stats&&supplemental?.extra){
-      for(const field of ['touchesBox','bigChances'])
-        if(supplemental.extra[field]?.available===true)stats[field]=supplemental.extra[field];
+    if(supplemental?.extra){
+      for(const [field,pair] of Object.entries(supplemental.extra)){
+        if(pair?.available===true&&(field==='touchesBox'||field==='bigChances'||stats[field]?.available!==true))stats[field]=pair;
+      }
     }
   }catch(_pitchError){/* ESPN core and snapshot stats unaffected by PitchAPI */}
-  const minute=liveMinuteNumber(String(liveMinute||''))||0;
+  const minute=liveMinuteNumber(String(liveMatch?.minute||liveMinute||''))||0;
   const availability={};
   for(const key of ['totalShots','shotsOnTarget','corners','possession','touchesBox','bigChances'])
     availability[key]=stats?.[key]?.available===true;
