@@ -1,8 +1,7 @@
 name: SoccerTrend Telegram Scanner
 
 on:
-  schedule:
-    - cron: '*/5 * * * *'
+  # The production schedule now runs from Supabase Cron.
   workflow_dispatch:
 
 jobs:
