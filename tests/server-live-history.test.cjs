@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const handler = require('../api/footballfree');
-const { pitchSample, advancedHistory } = require('../lib/live-history');
+const { pitchSample, liveSample, advancedHistory } = require('../lib/live-history');
 const pair = (home, away) => ({ home, away, available: true });
 const stats = { totalShots:pair(11,7), shotsOnTarget:pair(5,3), corners:pair(3,2),
   possession:pair(59,41), bigChances:pair(1,0), touchesBox:pair(18,10) };
@@ -11,6 +11,7 @@ const stats = { totalShots:pair(11,7), shotsOnTarget:pair(5,3), corners:pair(3,2
 test('stores the original RTG only with verified fields and keeps real zero', () => {
   assert.deepEqual(pitchSample(stats), { touchesBox:[18,10], bigChances:[1,0], rtg:80.7 });
   assert.equal(pitchSample({...stats,bigChances:null}).rtg,null);
+  assert.deepEqual(liveSample({...stats,bigChances:null,touchesBox:null},false),{partialRtg:58.9});
   assert.deepEqual(advancedHistory([
     {match_minute:52,observed_minute:'2026-12-02T00:15:00Z',advanced:{rtg:80.7}},
     {match_minute:52,observed_minute:'2026-12-02T00:14:00Z',advanced:{rtg:80}},
@@ -31,16 +32,19 @@ test('server collector saves measurements and read-only view retrieves them', as
   const measurements=[['total_shots',11,7],['shots_on_target',5,3],['corners',3,2],['possession',59,41],
     ['big_chance',1,0],['touches_opp_box',18,10]].map(([key,home,away])=>({key,home,away}));
   const saved=[];
+  let pitchActive=true;
+  const core=[['totalShots',11,7],['shotsOnTarget',5,3],['wonCorners',3,2],['possessionPct',59,41]];
+  const boxscore={teams:['home','away'].map((homeAway,i)=>({homeAway,statistics:core.map(([name,home,away])=>({name,displayValue:String(i?away:home)}))}))};
   t.mock.method(globalThis,'fetch',(input,opts)=>{
     const url=new URL(input);
     if(url.hostname==='db.test'){
       if(opts.method==='POST'){saved.push(JSON.parse(opts.body));return new Response(null,{status:204});}
       return Response.json(saved);
     }
-    if(url.hostname==='site.api.espn.com')return Response.json(url.pathname.endsWith('/scoreboard')?{events:[event]}:{});
+    if(url.hostname==='site.api.espn.com')return Response.json(url.pathname.endsWith('/scoreboard')?{events:[event]}:{boxscore});
     assert.equal(url.hostname,'api.pitchapi.dev');
     if(url.pathname.startsWith('/v1/date/'))return Response.json({data:{matches:[match]}});
-    if(url.pathname.endsWith('/live'))return Response.json({data:{live:true,stale:false,age_seconds:3,stats:measurements}});
+    if(url.pathname.endsWith('/live'))return Response.json({data:{live:pitchActive,stale:false,age_seconds:3,stats:measurements}});
     return Response.json({data:{}});
   });
   const call=query=>handler({query},{status(){return this},json(body){return body}});
@@ -50,6 +54,14 @@ test('server collector saves measurements and read-only view retrieves them', as
   const detail=await call({matchId:'espn:all:'+id,readOnly:'1'});
   assert.equal(detail.advancedHistory[0].rtg,80.7);
   assert.equal(saved.length,1);
+  assert.equal(saved[0].advanced.partialRtg,58.9);
+  pitchActive=false;
+  saved[0].observed_minute=new Date(Date.now()-3*60000).toISOString();
+  event.competitions[0].status.displayClock="55'";
+  const next=await call({collectRecent:'1'});
+  assert.equal(next.collection.partialCovered,1);
+  assert.equal(next.collection.recorded,1);
+  assert.deepEqual(saved.at(-1).advanced,{partialRtg:58.9});
 });
 
 test('a fresh browser renders recent values from the server with no local history', () => {
