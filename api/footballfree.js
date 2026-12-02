@@ -454,7 +454,8 @@ function snapshotCounters(stats){
   const values={shots_home:read('totalShots','home'),shots_away:read('totalShots','away'),
     sot_home:read('shotsOnTarget','home'),sot_away:read('shotsOnTarget','away'),
     corners_home:read('corners','home'),corners_away:read('corners','away')};
-  if(!Object.values(values).every(v=>Number.isInteger(v)&&v>=0))return null;
+  if(!Object.values(values).every(v=>Number.isSafeInteger(v)&&v>=0)||
+      values.sot_home>values.shots_home||values.sot_away>values.shots_away)return null;
   return values;
 }
 function recentPair(now,then,key){
@@ -473,7 +474,8 @@ async function espnRecentSnapshot(matchId,minute,stats,live,readOnly=false,advan
   const previous=rows[0]||null;
   // Avoid repeated DB writes on each dashboard refresh.
   let stored=false;
-  if(current&&!readOnly&&(!previous||now-Date.parse(previous.observed_minute)>=60000)){
+  if(current&&!readOnly&&(!previous||(now-Date.parse(previous.observed_minute)>=60000&&
+      (!matchId.startsWith('lfa:')||minute>Number(previous.match_minute))))){
     const row={match_id:matchId,observed_minute:new Date(now).toISOString(),match_minute:minute,...current,
       ...(advanced?{advanced}:{})};
     stored=await snapshotRest(ESPN_SNAPSHOT_TABLE,'POST',row)===true;
@@ -491,7 +493,7 @@ async function espnRecentSnapshot(matchId,minute,stats,live,readOnly=false,advan
   const onTarget5=current&&five?recentPair(current,five,'sot'):null;
   if(!baseline||!current)return {recent:null,points,stored,onTarget5};
   const shots=recentPair(current,baseline,'shots'),sot=recentPair(current,baseline,'sot'),corners=recentPair(current,baseline,'corners');
-  if(!shots||!sot||!corners||sot.total>shots.total)return {recent:null,points,stored,onTarget5};
+  if(!shots||!sot||!corners||sot.home>shots.home||sot.away>shots.away)return {recent:null,points,stored,onTarget5};
   return {points,stored,onTarget5,recent:{available:true,method:'ESPN_SNAPSHOT_DELTA',approximate:true,
     fromMinute:Number(baseline.match_minute),toMinute:minute,shots:shots.total,shotsOnTarget:sot.total,
     shotsByTeam:shots,shotsOnTargetByTeam:sot,cornersByTeam:corners,corners:corners.total,
@@ -560,7 +562,7 @@ async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
     bridgeLive:!!supplemental,bridgeMatchId:supplemental?.matchId||null};
 }
 module.exports=async(req,res)=>{try{
-  if(req.query.liveFeed==='1')return await require('../lib/soccertrend-live-feed')(req,res,module.exports);
+  if(req.query.liveFeed==='1')return await require('../lib/soccertrend-live-feed')(req,res,module.exports,espnRecentSnapshot);
   if(String(req.query?.bridgeTest||'')==='1'){
     return require('../betmatrix-bridge-handler')(req,res,{espnCurrentList,pitchFixture,pitchStatistics});
   }

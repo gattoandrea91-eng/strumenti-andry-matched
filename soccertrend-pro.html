@@ -45,7 +45,7 @@
   </section>
   <section class="grid2">
     <div class="card"><div class="panelHead"><span id="rtgChartTitle">RTG — ANDAMENTO MINUTO PER MINUTO</span><span id="historyInfo">storico locale</span></div><div class="chartWrap"><canvas id="rtgChart"></canvas></div></div>
-    <div class="card"><div class="panelHead">ULTIMI 15 MINUTI</div><div id="recentPanel" class="recent"><div class="recentRow"><span></span><b class="home">Casa</b><b class="away">Trasferta</b></div><div class="recentRow"><span>Tiri</span><b id="rShotsH" class="home">0</b><b id="rShotsA" class="away">0</b></div><div class="recentRow"><span>Tiri in porta</span><b id="rSotH" class="home">0</b><b id="rSotA" class="away">0</b></div><div class="recentRow"><span>Corner*</span><b id="rCornerH" class="home">0</b><b id="rCornerA" class="away">0</b></div><div id="recentTouchesRow" class="recentRow"><span>Tocchi in area</span><b id="rTouchH" class="home">N/D</b><b id="rTouchA" class="away">N/D</b></div><div id="recentBigRow" class="recentRow"><span>Big chances</span><b id="rBigH" class="home">N/D</b><b id="rBigA" class="away">N/D</b></div><div class="recentRow"><span>Possesso attuale</span><b id="rPossH" class="home">N/D</b><b id="rPossA" class="away">N/D</b></div></div></div>
+    <div class="card"><div id="recentHeading" class="panelHead">ULTIMI 15 MINUTI</div><div id="recentPanel" class="recent"><div class="recentRow"><span></span><b class="home">Casa</b><b class="away">Trasferta</b></div><div class="recentRow"><span>Tiri</span><b id="rShotsH" class="home">0</b><b id="rShotsA" class="away">0</b></div><div class="recentRow"><span>Tiri in porta</span><b id="rSotH" class="home">0</b><b id="rSotA" class="away">0</b></div><div class="recentRow"><span>Corner*</span><b id="rCornerH" class="home">0</b><b id="rCornerA" class="away">0</b></div><div id="recentTouchesRow" class="recentRow"><span>Tocchi in area</span><b id="rTouchH" class="home">N/D</b><b id="rTouchA" class="away">N/D</b></div><div id="recentBigRow" class="recentRow"><span>Big chances</span><b id="rBigH" class="home">N/D</b><b id="rBigA" class="away">N/D</b></div><div class="recentRow"><span>Possesso attuale</span><b id="rPossH" class="home">N/D</b><b id="rPossA" class="away">N/D</b></div></div></div>
   </section>
   <section class="card momentum"><div class="panelHead"><span>MOMENTUM SOCCERTREND</span><span id="momentumStatus">pressione live</span></div><div class="momentumWrap"><canvas id="momentumChart"></canvas></div><div id="momentumLegend" style="padding:0 14px 13px;color:#8ca0b4;font-size:10px">Casa sopra • Trasferta sotto • fascia evidenziata = ultimi 15'</div></section>
   <section class="bottomGrid">
@@ -67,7 +67,7 @@ function getHistory(id){try{return JSON.parse(localStorage.getItem(historyKey(id
 function saveSnapshot(id,minute,stats,rtg){let h=getHistory(id);const snap={minute,rtg,cH:n(stats?.corners?.home),cA:n(stats?.corners?.away),tH:n(stats?.touchesBox?.home),tA:n(stats?.touchesBox?.away),at:Date.now()};const last=h[h.length-1];if(last&&last.minute===minute)h[h.length-1]=snap;else h.push(snap);h=h.filter(x=>Date.now()-x.at<6*60*60*1000).slice(-100);localStorage.setItem(historyKey(id),JSON.stringify(h));return h}
 function renderRecentAdvanced(id,minute,data){
   const cells={touchesBox:['rTouchH','rTouchA'],bigChances:['rBigH','rBigA']};
-  const verified=Number.isInteger(minute)&&minute>0&&String(data?.matchId)===String(id)&&data?.supplementalSource==='PITCHAPI';
+  const verified=Number.isInteger(minute)&&minute>0&&String(data?.matchId)===String(id)&&(data?.supplementalSource==='PITCHAPI'||data?.provider==='LIVE_FOOTBALL_API');
   const now=Date.now();
   const candidates=verified?(data.advancedHistory||[]).filter(point=>{
     const gap=minute-point.minute, observedGap=(now-point.at)/60000;
@@ -134,6 +134,10 @@ if(detail?.degraded){
   for(const id of ['rShotsH','rShotsA','rSotH','rSotA','rCornerH','rCornerA'])$(id).textContent='N/D';
   const bridgeShots=detail?.bridgeLive===true&&Array.isArray(detail?.shotmap?.shots)?detail.shotmap.shots:null;
   const recent15=detail?.recent15;
+  const sampleWindow=recent15?.available===true&&['ESPN_SNAPSHOT_DELTA','LFA_SNAPSHOT_DELTA'].includes(recent15.method);
+  const sampleMinutes=sampleWindow?recent15.toMinute-recent15.fromMinute:15;
+  const sampleSource=recent15?.method==='LFA_SNAPSHOT_DELTA'?'Live Football API':'ESPN';
+  $('recentHeading').textContent=sampleMinutes===15?'ULTIMI 15 MINUTI':'ULTIMI '+sampleMinutes+' MINUTI';
   if(bridgeShots&&bridgeShots.length&&min>0){
     const from=Math.max(0,min-15);
     const windowShots=bridgeShots.filter(x=>x.minute>from&&x.minute<=min);
@@ -146,7 +150,7 @@ if(detail?.degraded){
     }
     $('stateSub').textContent='PitchAPI live: tiri recenti rilevati dagli eventi.';
     $('historyInfo').textContent='Shotmap live PitchAPI • altri dati parziali';
-  } else if(recent15?.available===true&&recent15?.method==='ESPN_SNAPSHOT_DELTA'){
+  } else if(sampleWindow){
     for(const [h,a,metric] of [
       ['rShotsH','rShotsA',recent15.shotsByTeam],
       ['rSotH','rSotA',recent15.shotsOnTargetByTeam],
@@ -154,20 +158,20 @@ if(detail?.degraded){
     ]){
       if(metric?.available===true){$(h).textContent=metric.home;$(a).textContent=metric.away;}
     }
-    $('stateSub').textContent='ESPN: ultimi 15 minuti stimati da rilevazioni periodiche; altre statistiche non disponibili.';
-    $('historyInfo').textContent='Ultimi 15′ stimati da campioni ESPN';
+    $('stateSub').textContent=sampleSource+' · dati misurati su '+sampleMinutes+' minuti di gioco.';
+    $('historyInfo').textContent='Ultimi '+sampleMinutes+'′ · '+sampleSource;
   }
   $('predTeam').textContent='Analisi sospesa';$('predPct').textContent='N/D';
   const chartHistory=partial===null?history:serverRtgHistory(detail,min,partial,'partialRtg',withXg);
   if(chartHistory.length)$('historyInfo').textContent=chartHistory.length+' rilevazioni';
-  else if(!bridgeShots?.length)$('historyInfo').textContent=recent15?.available===true?'Ultimi 15′ stimati da campioni ESPN':'Ultimi 15′: raccolta dati in corso';
+  else if(!bridgeShots?.length)$('historyInfo').textContent=recent15?.available===true?'Ultimi '+sampleMinutes+'′ · '+sampleSource:'Ultimi 15′: raccolta dati in corso';
   $('rtgChartTitle').textContent=partial===null?'RTG — ANDAMENTO MINUTO PER MINUTO':withXg?'RTG PARZIALE + xG — ANDAMENTO':'RTG PARZIALE — ANDAMENTO';
   renderRtgChart(chartHistory);
   renderMomentum(detail?.bridgeLive===true?detail?.momentum?.history||[]:[],m,
     detail?.bridgeLive===true?'PITCHAPI_LIVE':'UNAVAILABLE');
   renderAttackingStats(detail);
 }
-  if(!detail?.degraded)$('rtgChartTitle').textContent='RTG — ANDAMENTO MINUTO PER MINUTO';
+  if(!detail?.degraded){$('rtgChartTitle').textContent='RTG — ANDAMENTO MINUTO PER MINUTO';$('recentHeading').textContent='ULTIMI 15 MINUTI';}
   const formatPossession=value=>Number.isFinite(value)&&value>=0&&value<=100?value+'%':'N/D';
   $('rPossH').textContent=formatPossession(s.possession?.home);
   $('rPossA').textContent=formatPossession(s.possession?.away);
