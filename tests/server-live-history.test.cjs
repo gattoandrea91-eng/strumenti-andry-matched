@@ -72,7 +72,7 @@ test('server collector saves measurements and read-only view retrieves them', as
   const next=await call({collectRecent:'1'});
   assert.equal(next.collection.partialCovered,1);
   assert.equal(next.collection.recorded,1);
-  assert.deepEqual(saved.at(-1).advanced,{partialRtg:62.9,xgBonus:4});
+  assert.deepEqual(saved.at(-1).advanced,{partialRtg:62.9,xgBonus:4,expectedGoals:[1.25,0.75]});
   const fallback=await call({matchId:'espn:all:'+id,readOnly:'1'});
   assert.equal(fallback.xgBonus,4);
   assert.equal(fallback.stats.expectedGoals.home,1.25);
