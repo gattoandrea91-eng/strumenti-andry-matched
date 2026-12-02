@@ -1,3 +1,4 @@
+const { attackingStats } = require('../lib/attacking-stats');
 const { liveSample, advancedHistory } = require('../lib/live-history');
 const { pitchRecent15, compatibleRecent15 } = require('../lib/soccertrend-signal');
 const crypto = require('crypto');
@@ -268,11 +269,13 @@ function espnStats(summary){
   const touchesBox=metric(['touchesinoppositionbox','touchesinbox','touchesoppbox']);
   const bigChances=metric(['bigchances','bigchancescreated','bigchancecreated']);
   const expectedGoals=metric(['expectedgoals','xg']);
+  const shotsInsideBox=metric(['shotsinsidebox','shotsinsidepenaltyarea','attemptsibox']);
+  const attackingShotsBlocked=metric(['shotsblocked','blockedscoringatt']);
   const shotsOffTarget={home:totalShots.available&&shotsOnTarget.available?Math.max(0,totalShots.home-shotsOnTarget.home):null,
     away:totalShots.available&&shotsOnTarget.available?Math.max(0,totalShots.away-shotsOnTarget.away):null};
   shotsOffTarget.total=shotsOffTarget.home!==null&&shotsOffTarget.away!==null?shotsOffTarget.home+shotsOffTarget.away:null;
   shotsOffTarget.available=shotsOffTarget.total!==null;
-  return {totalShots,shotsOnTarget,corners,possession,touchesBox,bigChances,shotsOffTarget,expectedGoals};
+  return {totalShots,shotsOnTarget,corners,possession,touchesBox,bigChances,shotsOffTarget,expectedGoals,shotsInsideBox,attackingShotsBlocked};
 }
 async function espnList(date){
   const d=String(date||todayYYYYMMDD());
@@ -357,7 +360,9 @@ function pitchStatistics(data){
     shotsOnTarget:lookup('shotsontarget'),
     corners:lookup('corners','woncorners','cornerkicks'),
     possession:lookup('ballpossesion','ballpossession','possession','possessionpct'),
-    expectedGoals:lookup('expectedgoals','xg')
+    expectedGoals:lookup('expectedgoals','xg'),
+    shotsInsideBox:lookup('shotsinsidebox','shotsinsidepenaltyarea','attemptsibox'),
+    attackingShotsBlocked:lookup('shotsblocked','blockedscoringatt')
   };
 }
 // Normalized PitchAPI shotmap/momentum are included only after a unique team+kickoff
@@ -375,7 +380,10 @@ function pitchShotmap(raw,fixture){
     const minute=Number.isInteger(x.minute)?x.minute+(Number.isInteger(x.minute_added)?x.minute_added:0):null;
     if(!side||!Number.isInteger(minute)||minute<0||minute>130)return null;
     return {id:typeof x.id==='string'&&x.id?x.id:null,minute,teamSide:side,isOnTarget:typeof x.is_on_target==='boolean'?x.is_on_target:null,
-      expectedGoals:Number.isFinite(Number(x.expected_goals))?Number(x.expected_goals):null,
+      expectedGoals:Number.isFinite(x.expected_goals)?x.expected_goals:null,
+      insideBox:typeof x.is_inside_box==='boolean'?x.is_inside_box:null,
+      blocked:typeof x.is_blocked==='boolean'?x.is_blocked:null,
+      onTargetForStats:typeof x.is_on_target==='boolean'&&typeof x.is_blocked==='boolean'?x.is_on_target&&!x.is_blocked:null,
       eventType:String(x.event_type||x.shot_type||'').slice(0,60)};
   });
   return normalized.every(Boolean)?{shots:normalized}:null;
@@ -414,7 +422,7 @@ async function pitchSupplement(espnMatch,collecting=false){
   const base='/v1/matches/'+encodeURIComponent(chosen.id);
   const freshStats=pitchStatistics(live.stats);
   const [data,shotsRaw,momentumRaw]=await Promise.all([
-    Object.entries(freshStats).every(([key,pair])=>key==='expectedGoals'||pair)?null:pitchJson(base+'/stats').catch(()=>null),
+    Object.entries(freshStats).every(([key,pair])=>['expectedGoals','shotsInsideBox','attackingShotsBlocked'].includes(key)||pair)?null:pitchJson(base+'/stats').catch(()=>null),
     collecting?null:pitchJson(base+'/shots').catch(()=>null),
     collecting?null:pitchJson(base+'/momentum').catch(()=>null)
   ]);
@@ -450,6 +458,7 @@ function snapshotCounters(stats){
   return values;
 }
 function recentPair(now,then,key){
+  if(!['home','away'].every(side=>Number.isSafeInteger(then[key+'_'+side])&&then[key+'_'+side]>=0))return null;
   const home=now[key+'_home']-then[key+'_home'],away=now[key+'_away']-then[key+'_away'];
   return home<0||away<0?null:{home,away,total:home+away,available:true};
 }
@@ -478,10 +487,12 @@ async function espnRecentSnapshot(matchId,minute,stats,live,readOnly=false,advan
   }).sort((a,b)=>Math.abs(minute-Number(a.match_minute)-15)-Math.abs(minute-Number(b.match_minute)-15)||
     Math.abs((now-Date.parse(a.observed_minute))/60000-15)-Math.abs((now-Date.parse(b.observed_minute))/60000-15))[0];
   const points=advancedHistory(rows);
-  if(!baseline||!current)return {recent:null,points,stored};
+  const five=rows.find(row=>minute-Number(row.match_minute)===5&&now-Date.parse(row.observed_minute)>=3*60000&&now-Date.parse(row.observed_minute)<=9*60000);
+  const onTarget5=current&&five?recentPair(current,five,'sot'):null;
+  if(!baseline||!current)return {recent:null,points,stored,onTarget5};
   const shots=recentPair(current,baseline,'shots'),sot=recentPair(current,baseline,'sot'),corners=recentPair(current,baseline,'corners');
-  if(!shots||!sot||!corners||sot.total>shots.total)return {recent:null,points,stored};
-  return {points,stored,recent:{available:true,method:'ESPN_SNAPSHOT_DELTA',approximate:true,
+  if(!shots||!sot||!corners||sot.total>shots.total)return {recent:null,points,stored,onTarget5};
+  return {points,stored,onTarget5,recent:{available:true,method:'ESPN_SNAPSHOT_DELTA',approximate:true,
     fromMinute:Number(baseline.match_minute),toMinute:minute,shots:shots.total,shotsOnTarget:sot.total,
     shotsByTeam:shots,shotsOnTargetByTeam:sot,cornersByTeam:corners,corners:corners.total,
     bigChances:null,xg:null}};
@@ -521,6 +532,8 @@ async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
   }catch(_pitchError){/* ESPN core and snapshot stats unaffected by PitchAPI */}
   const minute=liveMinuteNumber(String(liveMatch?.minute||liveMinute||''))||0;
   const advanced=liveSample(stats,!!supplemental?.extra);
+  const xg=stats.expectedGoals;
+  if(advanced&&xg?.available===true&&[xg.home,xg.away].every(x=>Number.isFinite(x)&&x>=0))advanced.expectedGoals=[xg.home,xg.away];
   try{
     snapshots=await espnRecentSnapshot(id,minute,stats,
       liveMatch?.started===true&&liveMatch?.finished!==true&&liveMatch?.cancelled!==true,readOnly,advanced);
@@ -535,6 +548,7 @@ async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
     minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
     stats:stats||{},statsAvailable:availability,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
     recent15:compatibleRecent15(signalRecent15,snapshotRecent,stats,snapshots.points),signalRecent15,signalEligible:!!signalRecent15,rtg:advanced?.rtg??null,partialRtg:advanced?.partialRtg??null,xgBonus:advanced?.xgBonus??null,
+    attackingStats:attackingStats(stats,supplemental?.shotmap,minute,snapshots,supplemental?.momentum),
     advancedHistory:snapshots.points,snapshotStored:snapshots.stored,snapshotError,
     homeGoals:liveMatch?.homeGoals??null,awayGoals:liveMatch?.awayGoals??null,
     supplementalSource:supplemental?.extra?'PITCHAPI':null,
