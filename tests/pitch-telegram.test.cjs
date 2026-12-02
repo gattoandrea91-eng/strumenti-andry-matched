@@ -119,3 +119,14 @@ test('enhancer sends once at a valid quote and records the confirmed message', a
   assert.equal(sent, 1);
   assert.deepEqual(saved, { message_id: 1000000123, score: 900150 });
 });
+
+test('uses a measured inner window when shot events are absent, without extrapolating', () => {
+  const absent = { ...supplemental, shotmap: null };
+  const counters = { method: 'ESPN_SNAPSHOT_DELTA', available: true, fromMinute: 47, toMinute: 60,
+    shots: 4, shotsOnTarget: 2, corners: 1 };
+  const measured = pitchRecent15(match, absent, stats, 60, counters);
+  assert.equal(measured.method, 'VERIFIED_COUNTER_WINDOW');
+  assert.equal(measured.shots, 4);
+  assert.equal(pitchRecent15(match, absent, stats, 60, { ...counters, fromMinute: 44 }), null);
+  assert.equal(pitchRecent15(match, absent, stats, 60, { ...counters, toMinute: 59 }), null);
+});

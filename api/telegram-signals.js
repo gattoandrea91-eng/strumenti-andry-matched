@@ -30,7 +30,7 @@ function euro(v){const x=Number(v)||0;return x.toLocaleString('it-IT',{style:'cu
 function calculateScore(minute,stats,hg,ag,recent15={}){
   const readTotal=key=>n(stats?.[key]?.total??(n(stats?.[key]?.home)+n(stats?.[key]?.away)));
   const corners=readTotal('corners'),shots=readTotal('totalShots'),sot=readTotal('shotsOnTarget');
-  const recentAvailable=recent15?.available===true&&['ESPN_SNAPSHOT_DELTA','PITCHAPI_SHOT_EVENTS'].includes(recent15?.method);
+  const recentAvailable=recent15?.available===true&&['ESPN_SNAPSHOT_DELTA','PITCHAPI_SHOT_EVENTS','VERIFIED_COUNTER_WINDOW'].includes(recent15?.method);
   const recentShots=recentAvailable?n(recent15.shots):0;
   const recentSot=recentAvailable?n(recent15.shotsOnTarget):0;
   const recentCorners=recentAvailable?n(recent15.corners):0;
@@ -198,7 +198,7 @@ async function scanMatches(base,matches,existing=[],dryRun=false){
     const id=String(match.matchId),espn=isEspnId(id),liveMinute=minuteNumber(match.minute);
     const info={id,match:`${match.home} - ${match.away}`,minute:liveMinute};
     try{
-      const detail=await getJson(`${base}/api/footballfree?matchId=${encodeURIComponent(id)}&liveMinute=${liveMinute}${(espn||dryRun)?'&readOnly=1':''}`);
+      const detail=await getJson(`${base}/api/footballfree?matchId=${encodeURIComponent(id)}&liveMinute=${liveMinute}${dryRun?'&readOnly=1':''}`);
       if(espn&&!pitchCandidate(detail,id,match.homeGoals,match.awayGoals)){
         return {info:{...info,exclusionReason:'pitchapi_verified_stats_required'}};
       }
