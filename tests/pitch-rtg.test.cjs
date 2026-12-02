@@ -93,3 +93,17 @@ test('blank big chances stays missing while a genuine zero is accepted', async t
   assert.equal(body.stats.bigChances, undefined);
   assert.equal(body.stats.touchesBox.home, 18);
 });
+
+test('uses fresh live stats even if the stored stats endpoint has no coverage', async t => {
+  const mock = mockFeeds(t, { stats: [], live: { match_id: fixture.id, live: true, stale: false, age_seconds: 10, stats: items } });
+  const { body } = await request();
+  assert.equal(body.stats.touchesBox.home, 18);
+  assert.equal(body.stats.bigChances.away, 0);
+  assert.equal(mock.mock.calls.some(call => new URL(call.arguments[0]).pathname.endsWith('/stats')), false);
+});
+
+test('rejects a live snapshot from another fixture', async t => {
+  mockFeeds(t, { live: { match_id: 'm_Ab12C4', live: true, stale: false, age_seconds: 1, stats: items } });
+  const { body } = await request();
+  assert.equal(body.bridgeLive, false);
+});
