@@ -245,7 +245,7 @@ async function espnFetch(path){
     return await response.json();
   }finally{clearTimeout(timer)}
 }
-function espnNum(v){if(v===null||v===undefined)return null;const t=String(v).replace('%','').replace(',','.');const n=Number(t);return Number.isFinite(n)?n:null}
+function espnNum(v){if(v===null||v===undefined||String(v).trim()==='')return null;const t=String(v).replace('%','').replace(',','.');const n=Number(t);return Number.isFinite(n)?n:null}
 function espnStats(summary){
   const sides=summary?.boxscore?.teams;
   if(!Array.isArray(sides)||sides.length<2)return null;
@@ -267,11 +267,12 @@ function espnStats(summary){
   const possession=metric(['possessionpct','possession','possessionpercentage']);
   const touchesBox=metric(['touchesinoppositionbox','touchesinbox','touchesoppbox']);
   const bigChances=metric(['bigchances','bigchancescreated','bigchancecreated']);
+  const expectedGoals=metric(['expectedgoals','xg']);
   const shotsOffTarget={home:totalShots.available&&shotsOnTarget.available?Math.max(0,totalShots.home-shotsOnTarget.home):null,
     away:totalShots.available&&shotsOnTarget.available?Math.max(0,totalShots.away-shotsOnTarget.away):null};
   shotsOffTarget.total=shotsOffTarget.home!==null&&shotsOffTarget.away!==null?shotsOffTarget.home+shotsOffTarget.away:null;
   shotsOffTarget.available=shotsOffTarget.total!==null;
-  return {totalShots,shotsOnTarget,corners,possession,touchesBox,bigChances,shotsOffTarget};
+  return {totalShots,shotsOnTarget,corners,possession,touchesBox,bigChances,shotsOffTarget,expectedGoals};
 }
 async function espnList(date){
   const d=String(date||todayYYYYMMDD());
@@ -355,7 +356,8 @@ function pitchStatistics(data){
     totalShots:lookup('totalshots'),
     shotsOnTarget:lookup('shotsontarget'),
     corners:lookup('corners','woncorners','cornerkicks'),
-    possession:lookup('ballpossesion','ballpossession','possession','possessionpct')
+    possession:lookup('ballpossesion','ballpossession','possession','possessionpct'),
+    expectedGoals:lookup('expectedgoals','xg')
   };
 }
 // Normalized PitchAPI shotmap/momentum are included only after a unique team+kickoff
@@ -412,7 +414,7 @@ async function pitchSupplement(espnMatch,collecting=false){
   const base='/v1/matches/'+encodeURIComponent(chosen.id);
   const freshStats=pitchStatistics(live.stats);
   const [data,shotsRaw,momentumRaw]=await Promise.all([
-    Object.values(freshStats).every(Boolean)?null:pitchJson(base+'/stats').catch(()=>null),
+    Object.entries(freshStats).every(([key,pair])=>key==='expectedGoals'||pair)?null:pitchJson(base+'/stats').catch(()=>null),
     collecting?null:pitchJson(base+'/shots').catch(()=>null),
     collecting?null:pitchJson(base+'/momentum').catch(()=>null)
   ]);
@@ -420,7 +422,7 @@ async function pitchSupplement(espnMatch,collecting=false){
   const extra=Object.fromEntries(Object.entries(freshStats).map(([field,pair])=>[field,pair??fallbackStats[field]]));
   const shotmap=pitchShotmap(shotsRaw,chosen);
   const momentum=pitchMomentum(momentumRaw);
-  if(!extra?.touchesBox&&!extra?.bigChances&&!shotmap&&!momentum.length)return null;
+  if(!extra?.touchesBox&&!extra?.bigChances&&!extra?.expectedGoals&&!shotmap&&!momentum.length)return null;
   return {extra,shotmap,momentum,matchId:chosen.id,ageSeconds:Number(age),clock:live.clock,homeGoals:live.score_home,awayGoals:live.score_away};
 }
 
@@ -532,7 +534,7 @@ async function espnDetail(id,liveMinute,readOnly=false,knownMatch=null){
   return {success:true,mode:'DETAIL',provider:'ESPN_FALLBACK',degraded:true,matchId:id,
     minute:minute||'',minuteSource:minute?'LIVE_LIST':'UNAVAILABLE',
     stats:stats||{},statsAvailable:availability,statsSource:hasStats?'ESPN_PARTIAL':'NONE',
-    recent15:snapshotRecent,signalRecent15,signalEligible:!!signalRecent15,rtg:advanced?.rtg??null,partialRtg:advanced?.partialRtg??null,
+    recent15:snapshotRecent,signalRecent15,signalEligible:!!signalRecent15,rtg:advanced?.rtg??null,partialRtg:advanced?.partialRtg??null,xgBonus:advanced?.xgBonus??null,
     advancedHistory:snapshots.points,snapshotStored:snapshots.stored,snapshotError,
     homeGoals:liveMatch?.homeGoals??null,awayGoals:liveMatch?.awayGoals??null,
     supplementalSource:supplemental?.extra?'PITCHAPI':null,

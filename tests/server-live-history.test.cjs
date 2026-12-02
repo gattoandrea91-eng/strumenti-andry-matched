@@ -19,6 +19,17 @@ test('stores the original RTG only with verified fields and keeps real zero', ()
   ]).map(x=>[x.minute,x.rtg]),[[40,60],[52,80.7]]);
 });
 
+test('uses xG only if both advanced stats are absent, with a capped bonus', () => {
+  const absent={...stats,touchesBox:null,bigChances:null,expectedGoals:pair(1.25,0.75)};
+  assert.deepEqual(liveSample(absent,false),{partialRtg:62.9,xgBonus:4});
+  assert.deepEqual(liveSample({...absent,expectedGoals:pair(4,4)},false),{partialRtg:64.9,xgBonus:6});
+  assert.deepEqual(liveSample({...absent,expectedGoals:null},false),{partialRtg:58.9});
+  assert.deepEqual(liveSample({...absent,expectedGoals:pair(0,0)},false),{partialRtg:58.9,xgBonus:0});
+  assert.deepEqual(liveSample({...absent,bigChances:pair(0,0)},false),{partialRtg:58.9});
+  assert.deepEqual(liveSample({...absent,touchesBox:{home:0,away:null,available:false}},false),{partialRtg:58.9});
+  assert.equal(liveSample({...stats,expectedGoals:pair(1,1)},true).rtg,80.7);
+});
+
 test('server collector saves measurements and read-only view retrieves them', async t => {
   const keys=['PITCHAPI_KEY','SOCCERTREND_SUPABASE_SECRET_KEY','SUPABASE_URL'];
   const old=keys.map(key=>process.env[key]);
@@ -33,7 +44,7 @@ test('server collector saves measurements and read-only view retrieves them', as
     ['big_chance',1,0],['touches_opp_box',18,10]].map(([key,home,away])=>({key,home,away}));
   const saved=[];
   let pitchActive=true;
-  const core=[['totalShots',11,7],['shotsOnTarget',5,3],['wonCorners',3,2],['possessionPct',59,41]];
+  const core=[['totalShots',11,7],['shotsOnTarget',5,3],['wonCorners',3,2],['possessionPct',59,41],['expectedGoals',1.25,0.75]];
   const boxscore={teams:['home','away'].map((homeAway,i)=>({homeAway,statistics:core.map(([name,home,away])=>({name,displayValue:String(i?away:home)}))}))};
   t.mock.method(globalThis,'fetch',(input,opts)=>{
     const url=new URL(input);
@@ -61,7 +72,10 @@ test('server collector saves measurements and read-only view retrieves them', as
   const next=await call({collectRecent:'1'});
   assert.equal(next.collection.partialCovered,1);
   assert.equal(next.collection.recorded,1);
-  assert.deepEqual(saved.at(-1).advanced,{partialRtg:58.9});
+  assert.deepEqual(saved.at(-1).advanced,{partialRtg:62.9,xgBonus:4});
+  const fallback=await call({matchId:'espn:all:'+id,readOnly:'1'});
+  assert.equal(fallback.xgBonus,4);
+  assert.equal(fallback.stats.expectedGoals.home,1.25);
 });
 
 test('a fresh browser renders recent values from the server with no local history', () => {
