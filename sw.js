@@ -1,5 +1,5 @@
-/* MBrain PWA: do not cache protected pages, authentication responses or API data. */
-const OFFLINE_CACHE='mbrain-offline-v1';
+/* MatrixOne PWA: do not cache protected pages, authentication responses or API data. */
+const OFFLINE_CACHE='mbrain-offline-v2';
 const OFFLINE_URL='/offline.html';
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(OFFLINE_CACHE).then(cache=>cache.add(OFFLINE_URL)));
