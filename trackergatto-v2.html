@@ -438,7 +438,7 @@ function openBaccarat(){
  <label>Intestatario<select required name="holder${i}"><option value="">Seleziona</option>${options.map(h=>`<option value="${h.id}">${esc(h.name)}</option>`).join('')}</select></label>
  <label>Conto<select required name="book${i}"><option value="">Seleziona conto</option></select></label>
  <label>Importo (€)<input required type="number" inputmode="decimal" min="0.01" max="99999999" step="0.01" name="stake${i}" placeholder="0,00"></label>
- <label>Quota decimale<input required type="number" inputmode="decimal" min="1.001" max="100" step="0.001" name="odds${i}" value="${i?'2.00':'1.95'}"></label></div>`).join('')}</div>
+ <label>Quota decimale<input required type="number" inputmode="decimal" min="1.001" max="100" step="0.001" name="odds${i}" value="${i?'1.95':'2.00'}"></label></div>`).join('')}</div>
  <div class="bacBox"><div id="bacInfo" aria-live="polite"></div><button type="button" class="btn blue" id="bacApply" disabled>Applica bilanciamento</button></div>
  <p class="sub">Verifica le quote del tavolo. Il calcolo considera i due esiti senza pareggio. Se entrambe le puntate vengono rimborsate, chiudile con VOID. Il bilanciamento può comportare una perdita.</p>
  <p id="bacError" role="alert"></p><button id="bacSave" class="btn gold">Conferma in Profit</button></form>`);
