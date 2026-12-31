@@ -99,6 +99,8 @@ body .login-art{display:none}body .authCard{background:linear-gradient(145deg,#1
 </div>
 <button onclick="bmLoad()">↻ Aggiorna</button>
 <details hidden id="bmAdmin"><summary>Gestisci BetMatrix</summary>
+<button type="button" onclick="connectMatrixBot(this)">Collega bot Telegram</button>
+<small id="bmConnection" role="status"></small>
 <label>Incolla il recap Telegram<textarea id="bmText" rows="4" placeholder="Recap giornaliero"></textarea></label>
 <button onclick="bmSave(false)">Pubblica recap</button>
 <label>Elenco completo delle puntate aperte, una per riga<textarea id="bmLines" maxlength="2500" rows="3" placeholder="Partita · mercato · quota · importo"></textarea></label>
@@ -143,6 +145,18 @@ for(const r of document.querySelectorAll('.rail')){
 const bmMoney=n=>Number(n).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
 const bmDate=d=>d.split('-').reverse().join('/');
 let bmTimer,bmBusy=false,bmDay='';
+async function connectMatrixBot(button){
+ if(!confirm('Attivare la ricezione dei recap dal canale BetMatrix? Usa solo un bot dedicato, senza altri servizi in ascolto.'))return;
+ button.disabled=true;
+ const status=bm('Connection');
+ status.textContent='Collegamento…';
+ try{
+  const {data:{session}}=await SB.auth.getSession();
+  const response=await fetch('/api/telegram-chat-id?feed=setup',{method:'POST',headers:{Authorization:'Bearer '+session.access_token}});
+  status.textContent=(await response.json()).message;
+ }catch{status.textContent='Collegamento non riuscito. Riprova.'}
+ finally{button.disabled=false}
+}
 function bmOpen(){
  bm('Dialog').showModal();bmLoad();
  bmTimer=setInterval(()=>{if(!document.hidden&&!bm('Admin').open)bmLoad()},60000)
