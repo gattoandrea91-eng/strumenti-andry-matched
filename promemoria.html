@@ -26,9 +26,30 @@ h2{margin:0;font-size:21px}
 .empty{border:1px dashed #38654a;border-radius:16px;padding:36px 15px;text-align:center;color:#b7cfbf}.empty strong{color:#e9ffed;display:block;margin-bottom:8px}
 .notice{min-height:22px;font-size:14px;margin-top:13px}.notice.err{color:#ffb4b4}.notice.ok{color:#9bffc0}.hidden{display:none!important}
 @media(max-width:600px){.wrap{padding:14px 12px 40px}.hero,.panel{padding:18px}.hero h1{font-size:26px}.hero img{width:58px;height:58px}.home{width:100%;justify-content:center}.item{align-items:flex-start}.btns{width:100%}.btns button{flex:1}}
-</style></head>
+</style><style>@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap');
+html{background:#080f1c!important;color-scheme:dark}
+html body{background:radial-gradient(ellipse at 90% 0,#12263e,transparent 58%),#080f1c!important;color:#eff6ff!important;font-family:Manrope,Arial,sans-serif!important;min-height:100vh;box-sizing:border-box}
+body :is(button,input,select,textarea,a){font-family:inherit}
+body :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),select,textarea){background:#091526!important;border:1px solid #334964!important;color:#eff6ff!important;border-radius:11px!important;max-width:100%;min-width:0;box-sizing:border-box;padding:12px}
+body :is(input,textarea)::placeholder{color:#8fa4bf}
+body :is(input,select,textarea,button,a):focus-visible{outline:2px solid #55edc6!important;outline-offset:2px}
+html body :is(.panel,.box,.result-box,.stat-card,.chart-card,.crypto-signal-card,.service,.item,.metric){background:#101c30!important;color:#edf5ff;border:1px solid #273952!important;box-shadow:0 12px 30px #0001!important;border-radius:18px!important;min-width:0}
+body :is(.result,.memory-box,.crypto-stat,.table-wrap,.notice,.msg){background:#0b1628!important;border-color:#263e59!important;border-radius:12px;overflow-wrap:anywhere}
+body :is(.field label,label,.muted,.tag,.section-header p,.hero p,.mbrain-heading small){color:#afc3dc!important}
+body :is(.primary,.action,.green,.home,.mbrainHome){background:#52edc5!important;border:1px solid transparent!important;box-shadow:none!important;color:#072d2b!important;font-weight:800;border-radius:11px!important}
+body :is(.action-secondary,.gray,.choice.player,.choice.banker,.toptitle button){background:#1a3352!important;border:1px solid #355880!important;color:#c3e1ff!important;box-shadow:none!important;border-radius:11px!important}
+body :is(.choice.player,.choice.banker).active{background:#126555!important;border-color:#55edc6!important}
+body button:not(:disabled):hover{filter:brightness(1.13)}
+body :is(.hero-bonus,.hero-blackjack,.hero-crypto,.section-header,.hero,.mbrain-heading,.wrap>.toptitle:first-child){background:radial-gradient(ellipse at 97% 5%,#187971,transparent 61%),linear-gradient(120deg,#103e43,#0e2433)!important;border:1px solid #28665f!important;border-radius:20px!important;padding:23px!important;margin:0 0 18px!important;text-align:left;box-shadow:none!important}
+body :is(.hero-bonus,.hero-blackjack,.hero-crypto,.section-header,.hero,.mbrain-heading,.toptitle) :is(h1,h2,h3){color:#f2fbff!important;font-size:clamp(21px,2.4vw,31px)!important;letter-spacing:-.7px;margin:0!important}
+body :is(.brand span,.box h2,.panel h2,.pos,.count){color:#5ceac8!important}
+body :is(.hero,.mbrain-heading,.section-header,.hero-blackjack,.hero-crypto) :is(p,small){color:#c5e8e4!important;margin:6px 0 0;line-height:1.55}
+body th{background:#182d48!important;color:#cce3ff!important}body td{border-color:#2b3c55!important}
+body .table-wrap{overflow:auto}body .card-grid>*{min-width:0}
+@media(max-width:670px){body :is(.panel,.box,.result-box,.hero-bonus,.hero-blackjack,.hero-crypto,.section-header,.hero,.mbrain-heading,.wrap>.toptitle:first-child){padding:15px!important}body .card-grid{grid-template-columns:minmax(0,1fr)!important}body input,body select{font-size:16px!important}}
+body .top{background:transparent!important;border:0;box-shadow:none}.wrap .hero img{width:54px;height:54px}.wrap .top img{box-shadow:none}.wrap .home{padding:10px 14px}</style></head>
 <body><main class="wrap">
-<div class="top"><div class="brand"><img src="/assets/mbrain-logo.png" alt="MBrain"> MBrain <span>Tracker</span></div><a class="home" href="/">🏠 Torna alla Home</a></div>
+<div class="top"><div class="brand"><img src="/assets/mbrain-logo.png" alt="MBrain"> MBrain <span>Tracker</span></div><a class="home" href="/">← Home</a></div>
 <div class="hero"><img src="/assets/mbrain-logo.png" alt="" aria-hidden="true"><div><h1>📝 Promemoria</h1><p>Annota le promo da completare. Quando ne hai fatta una, eliminala dalla tua lista.</p></div></div>
 <section id="app" class="hidden">
 <div class="panel"><form id="addForm"><div><label for="promo">Promo da fare</label><input id="promo" maxlength="160" placeholder="Es. Promo rimborso del venerdì" autocomplete="off" required></div><div><label for="note">Note (facoltative)</label><textarea id="note" maxlength="800" placeholder="Bookmaker, scadenza, requisiti o altre informazioni utili…"></textarea></div><div class="actions"><span class="muted">I tuoi promemoria sono privati e legati al tuo account.</span><button id="addBtn" class="primary" type="submit">+ Salva promemoria</button></div></form><div id="message" class="notice" role="status" aria-live="polite"></div></div>
