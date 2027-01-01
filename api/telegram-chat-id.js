@@ -28,8 +28,8 @@ async function betmatrix(req,res){
  if(req.method!=='POST')return reply(405,'Solo POST');
  const token=process.env.BETMATRIX_BOT_TOKEN?.trim();
  const key=process.env.SUPABASE_SERVICE_ROLE_KEY;
- if(!token||!key)return reply(503,'Configurazione Vercel incompleta. Verifica le variabili e ridistribuisci il progetto.');
- const secret=crypto.createHmac('sha256',token).update('betmatrix-channel-v1').digest('hex');
+ if(!key)return reply(503,'Configurazione Vercel incompleta. Verifica le variabili e ridistribuisci il progetto.');
+ const secret=token&&crypto.createHmac('sha256',token).update('betmatrix-channel-v1').digest('hex');
  async function telegram(method,body={}){
   const r=await fetch('https://api.telegram.org/bot'+token+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json();
@@ -43,6 +43,7 @@ async function betmatrix(req,res){
    const auth=await fetch(db+'/auth/v1/user',{headers:{authorization,apikey:key}});
    const user=auth.ok&&await auth.json();
    if(!user?.email_confirmed_at||user.email!=='gattoandrea91@gmail.com')return reply(403,'Accesso negato');
+   if(!token)return reply(409,'Collegamento gestito dal server. Controlla il prossimo recap in vetrina.');
    if(token===process.env.TELEGRAM_BOT_TOKEN)return reply(409,'Usa un bot dedicato.');
    const info=await telegram('getWebhookInfo');
    if(info.url&&info.url!==hook)return reply(409,'Bot già collegato a un altro servizio.');
@@ -52,7 +53,10 @@ async function betmatrix(req,res){
    await telegram('setWebhook',{url:hook,secret_token:secret,allowed_updates:['channel_post','edited_channel_post'],max_connections:1});
    return reply(200,'Bot @'+me.username+' collegato. Verifica il prossimo recap in vetrina.');
   }
-  if(req.headers['x-telegram-bot-api-secret-token']!==secret)return reply(403,'Accesso negato');
+  const supplied=req.headers['x-telegram-bot-api-secret-token'];
+  const valid=typeof supplied==='string' && (secret ? supplied===secret :
+   crypto.createHash('sha256').update(supplied).digest('hex')==='25577d4a52fd9d5b0cbfc34fbcda048f312d66313fbd6d942a3b01bbb17d473b');
+  if(!valid)return reply(403,'Accesso negato');
   const p=req.body?.channel_post||req.body?.edited_channel_post;
   if(p?.chat?.type!=='channel'||p.chat.id!==channel||p.forward_origin)return reply(200,'Ignorato');
   const patch=readRecap(p.text||p.caption||'');
