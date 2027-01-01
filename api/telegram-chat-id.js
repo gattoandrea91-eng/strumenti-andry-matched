@@ -1,3 +1,16 @@
+function channelSignal(p){
+ const text=(p.text||p.caption||'').replace(/\u00a0/g,' ');
+ if(!/betmatrix/i.test(text)||!/segnale/i.test(text)||/recap giornaliero/i.test(text))return;
+ const fixture=text.match(/⚽️?[ \t]*([^\n]+)/u)?.[1]?.trim();
+ const market=text.match(/mercato[ \t]*:[ \t]*([^\n]+)/i)?.[1]?.trim();
+ if(!fixture||!market||!p.message_id||!p.date)return;
+ const number=m=>Number(m?.[1]?.replace(',','.'))||null;
+ const odds=number(text.match(/(?:quota(?: ingresso)?|betfair|bet365|exchange)\s*:\s*(\d+(?:[.,]\d+)?)/i));
+ const stake=number(text.match(/stake(?: ingresso)?\s*:\s*(\d+(?:[.,]\d+)?)/i));
+ const state=text.match(/^\s*(?:✅|❌|🟢|🔴)?\s*(WIN|LOSS)\b/im)?.[1]?.toUpperCase()||'PENDING';
+ return {id:p.message_id,fixture:fixture.slice(0,180),market:market.slice(0,100),odds,stake,state,
+ posted:new Date(p.date*1000).toISOString(),changed:new Date((p.edit_date||p.date)*1000).toISOString()};
+}
 const crypto=require('node:crypto');
 const channel=-1003922589544;
 const db='https://aihwrkqfzhwedqdbxbxh.supabase.co';
@@ -60,7 +73,14 @@ async function betmatrix(req,res){
   const p=req.body?.channel_post||req.body?.edited_channel_post;
   if(p?.chat?.type!=='channel'||p.chat.id!==channel||p.forward_origin)return reply(200,'Ignorato');
   const patch=readRecap(p.text||p.caption||'');
-  if(!patch)return reply(200,'Ignorato');
+  if(!patch){
+   const item=channelSignal(p);
+   if(!item)return reply(200,'Ignorato');
+   const saved=await fetch(db+'/rest/v1/betmatrix_feed?on_conflict=id',{
+    method:'POST',headers:{apikey:key,...(key.startsWith('sb_')?{}:{Authorization:'Bearer '+key}),Prefer:'resolution=merge-duplicates','Content-Type':'application/json'},body:JSON.stringify(item)
+   });
+   return reply(saved.ok?200:502,saved.ok?'OK':'Salvataggio non riuscito');
+  }
   const r=await fetch(db+'/rest/v1/betmatrix_board?id=eq.1&day=lte.'+patch.day,{
    method:'PATCH',headers:{apikey:key,...(key.startsWith('sb_')?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:JSON.stringify(patch)
   });
