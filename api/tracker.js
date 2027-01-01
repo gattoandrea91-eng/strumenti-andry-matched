@@ -1,3 +1,4 @@
+import {isIP} from 'node:net';
 async function changeProxy(req,res){
   res.setHeader('Cache-Control','no-store');
   const reply=(status,message)=>res.status(status).json({message});
@@ -13,21 +14,24 @@ async function changeProxy(req,res){
     if(!account.email_confirmed_at||account.email?.toLowerCase()!=='gattoandrea91@gmail.com')return denied();
   }catch{return reply(503,'Verifica della sessione non disponibile.')}
   const key=process.env.AIRPROXY_CHANGE_KEY;
-  if(!key)return reply(503,'AirProxy non configurato.');
+  if(!key)return reply(503,'Servizio non configurato.');
   try{
-    const url=new URL('https://airproxy.io/api/proxy/change_ip/');
-    url.search=new URLSearchParams({format:'json',key,id:'72'});
+    const changing=req.query.action==='change-ip';
+    const url=new URL(changing?'https://airproxy.io/api/proxy/change_ip/':'https://airproxy.io/api/proxy/ext_ip/');
+    url.search=new URLSearchParams({format:'json',key,id:'72',...(changing?{async:'true',show_old_ip:'true'}:{from_cache:'false'})});
     const response=await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
     if(response.status===429)return reply(429,'Attendi prima di richiedere un altro cambio IP.');
     const data=await response.json();
-    if(!response.ok||data.error||data.success===false||['error','failed','fail'].includes(data.status))
-      return reply(502,'AirProxy ha rifiutato la richiesta.');
-    return reply(200,'Richiesta inviata ad AirProxy. Verifica il nuovo IP prima di riprovare.');
+    if(!response.ok||data?.success!==true)return reply(502,'Richiesta non riuscita.');
+    const valid=value=>typeof value==='string'&&isIP(value)?value:null;
+    return res.status(200).json(changing
+      ? {previous:valid(data.old_ip),ip:valid(data.new_ip)}
+      : {ip:valid(data.ip)});
   }catch{return reply(502,'Esito incerto. Controlla l’IP prima di riprovare.')}
 }
 
 export default async function handler(req,res){
-  if(req.query?.action==='change-ip'){
+  if(['change-ip','current-ip'].includes(req.query?.action)){
     if(req.method!=='POST')return res.status(405).end();
     return changeProxy(req,res);
   }
