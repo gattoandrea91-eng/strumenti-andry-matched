@@ -539,11 +539,87 @@ function openEditBet(id){const b=bets.find(x=>x.id===id);if(!b||isQuickBet(b)||i
  const t=String(b.description||'');
  return /^(sport ·|⚽)/i.test(t)?'⚽':/baccarat|roulette|casin[oò]|black ?jack|slot|poker|🎰/i.test(t)?'🎰':'⚽';
 }
+async function showBacPositions(){
+ const panel=document.getElementById('bacPositions'),form=document.getElementById('bacForm');
+ const toggle=document.getElementById('bacToggle');
+ const opening=panel.hidden;
+ panel.hidden=!opening;form.hidden=opening;
+ form.style.display=opening?'none':'';
+ toggle.textContent=opening?'← Torna alla giocata':'Posizioni nette e movimentazioni';
+ toggle.setAttribute('aria-expanded',String(opening));
+ modalTitle.textContent=opening?'Baccarat · Posizioni nette e movimentazioni':'🎰 Baccarat';
+ modalBody.closest('.card').scrollTop=0;
+ if(!opening||panel.childElementCount)return;
+ panel.innerHTML='<p>Caricamento delle posizioni…</p>';
+ try{
+  const uid=user.id,rows=[];
+  for(let offset=0;;){
+   const {data,error,count}=await SUPA.from('tracker_bets')
+    .select('id,user_id,account_id,bet_date,description,stake,odds,status,profit',{count:'exact'})
+    .eq('user_id',uid).or('description.ilike.*baccarat*,description.ilike.*baccarà*')
+    .order('bet_date',{ascending:false}).order('created_at',{ascending:false}).order('id')
+    .range(offset,offset+499);
+   if(!panel.isConnected||user?.id!==uid)return;
+   if(error||!data)throw Error();
+   rows.push(...data.filter(b=>b.user_id===uid&&pcCategory(b)===3));
+   offset+=data.length;
+   if(offset>=count)break;
+   if(!data.length)throw Error();
+  }
+  renderBacPositions(panel,rows,uid);
+ }catch{panel.textContent='Caricamento non riuscito. Torna alla giocata e riprova.'}
+}
+function renderBacPositions(panel,rows,uid){
+ const owners=new Map(holders.filter(h=>h.user_id===uid).map(h=>[h.id,h.name]));
+ const books=new Map(accounts.filter(a=>a.user_id===uid).map(a=>[a.id,a]));
+ const groups=new Map();
+ for(const b of rows){
+  const a=books.get(b.account_id);
+  if(!groups.has(b.account_id))groups.set(b.account_id,{
+   owner:owners.get(a?.holder_id)||'Intestatario non disponibile',holder:a?.holder_id,
+   name:a?.name||'Conto non disponibile',items:[]
+  });
+  groups.get(b.account_id).items.push(b);
+ }
+ const list=[...groups.values()].sort((a,b)=>a.owner.localeCompare(b.owner,'it')||a.name.localeCompare(b.name,'it'));
+ const cents=n=>Math.round(Number(n||0)*100);
+ const signed=n=>'<b style="color:'+(n<0?'#ff9299':'#56edcb')+'">'+(n>0?'+ ':'')+euro(n/100)+'</b>';
+ function summary(items){
+  let volume=0,net=0,pending=0;
+  for(const b of items){
+   if(b.status==='VOID')continue;
+   volume+=cents(b.stake);
+   if(b.status==='PENDING')pending+=cents(b.stake);
+   else net+=cents(b.profit);
+  }
+  return `<div class="bpStats"><span>Movimentato<b>${euro(volume/100)}</b></span><span>Netto${signed(net)}</span><span>In corso<b>${euro(pending/100)}</b></span></div>`;
+ }
+ panel.innerHTML=`<style>
+ #bacPositions{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+ #bacPositions summary{cursor:pointer;list-style:revert;display:list-item}
+ #bacPositions .bpStats{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;margin-top:12px;font-size:13px;color:#b8c9dd}
+ #bacPositions .bpStats b{display:block;color:white;font-size:16px;margin-top:4px}
+ #bacPositions .bpLine{border-top:1px solid #30445e;padding:10px 0;font-size:14px}
+ </style><div class="bacBox"><label>Intestatario<select><option value="">Tutti</option>${[...owners].filter(([id])=>list.some(g=>g.holder===id)).map(([id,name])=>'<option value="'+esc(id)+'">'+esc(name)+'</option>').join('')}</select></label>
+ <div id="bpTotals"></div></div>
+ <p class="sub">Tutto lo storico Baccarat. Il movimentato include le puntate in corso ed esclude i rimborsi. Il netto comprende solo risultati chiusi. Le giocate rapide senza importo incidono solo sul netto.</p>
+ <div id="bpGroups"></div>`;
+ const select=panel.querySelector('select');
+ function draw(){
+  const visible=list.filter(g=>!select.value||g.holder===select.value);
+  panel.querySelector('#bpTotals').innerHTML=summary(visible.flatMap(g=>g.items));
+  panel.querySelector('#bpGroups').innerHTML=visible.map(g=>`<details class="bacBox"><summary><strong>${esc(g.owner)} · ${esc(g.name)}</strong> (${g.items.length})${summary(g.items)}</summary>
+  ${g.items.map(b=>`<div class="bpLine">${esc((b.bet_date||'').split('-').reverse().join('/'))} · ${esc(isQuickBet(b)?'Rapida · '+quickParts(b).note:b.description)}<br>
+  ${isQuickBet(b)?'':euro(b.stake)+' · '}${b.status==='PENDING'?'In corso':b.status==='VOID'?'Rimborsata':'Netto '+signed(cents(b.profit))}</div>`).join('')}</details>`).join('')||'<p>Nessuna giocata Baccarat registrata.</p>';
+ }
+ select.onchange=draw;draw();
+}
 function openBaccarat(){
  const sides=['Banco','Giocatore'];
  const options=holders.filter(h=>accounts.some(a=>a.holder_id===h.id));
  if(!options.length){showTab('conti');alert('Aggiungi prima un intestatario e un conto.');return}
- showModal('🎰 Baccarat',`<form id="bacForm"><div class="bacGrid">${sides.map((s,i)=>`<div class="bacBox"><strong>${s}</strong>
+ showModal('🎰 Baccarat',`<button type="button" class="btn blue" style="margin-bottom:14px" id="bacToggle" aria-controls="bacPositions" aria-expanded="false" onclick="showBacPositions()">Posizioni nette e movimentazioni</button>
+ <div id="bacPositions" hidden></div><form id="bacForm"><div class="bacGrid">${sides.map((s,i)=>`<div class="bacBox"><strong>${s}</strong>
  <label>Intestatario<select required name="holder${i}"><option value="">Seleziona</option>${options.map(h=>`<option value="${h.id}">${esc(h.name)}</option>`).join('')}</select></label>
  <label>Conto<select required name="book${i}"><option value="">Seleziona conto</option></select></label>
  <label>Importo (€)<input required type="number" inputmode="decimal" min="0.01" max="99999999" step="0.01" name="stake${i}" placeholder="0,00"></label>
