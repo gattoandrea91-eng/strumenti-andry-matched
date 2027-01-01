@@ -105,8 +105,8 @@ body #tabRapide.active{background:#ffcf65;color:#2e2003;box-shadow:inset 0 0 0 2
 @media(max-width:620px){#pcBody{grid-template-columns:1fr;gap:12px}#pcPanel{padding:12px}#pcPanel .pcControls{gap:5px;font-size:14px}}
 </style>
 <header><h2>Profitti per categoria</h2><div class="pcControls">
-<select id="pcPeriod" aria-label="Periodo profitti" onchange="drawProfits()"><option value="all">Totale</option><option value="day">Giorno</option><option value="week">Settimana</option><option value="month">Mese</option><option value="year">Anno</option></select>
-<input type="date" id="pcDate" aria-label="Data nel periodo" hidden onchange="drawProfits()"></div></header>
+<select id="pcPeriod" aria-label="Periodo profitti" onchange="drawProfits()"><option value="all">Totale</option><option value="day" selected>Giorno</option><option value="week">Settimana</option><option value="month">Mese</option><option value="year">Anno</option></select>
+<input type="date" id="pcDate" aria-label="Data nel periodo" onchange="drawProfits()"></div></header>
 <small id="pcRange"></small>
 <div id="pcBody"><div id="pcRing"><div>Netto<b id="pcSum"></b></div></div><div id="pcList"></div></div>
 <small>Il grafico ripartisce i guadagni delle categorie in positivo. Il netto include anche le perdite. Puntate in corso escluse.</small>
