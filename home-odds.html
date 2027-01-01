@@ -183,14 +183,17 @@ function bmCancel(){
  bm('Pick').hidden=true;bm('Pick').reset();bm('Acct').replaceChildren();bm('Notice').textContent='';
  bm('Feed').hidden=false;
 }
-async function bmSignals(){
+async function bmSignals(recap){
  const out=bm('Results'),now=Date.now();
  try{
  const {data,error}=await SB.from('betmatrix_feed').select('*').gte('changed',new Date(now-26*3600000).toISOString()).order('changed',{ascending:false});
  if(error)throw error;
  const pending=data.filter(x=>x.state==='PENDING'&&Date.parse(x.posted)>now-10800000);
  const done=data.filter(x=>x.state!=='PENDING'&&bmRome(x.changed)===bmRome(now));
- const wins=done.filter(x=>x.state==='WIN').length;
+ const official=recap?.day===bmRome(now);
+ const wins=official?recap.wins:done.filter(x=>x.state==='WIN').length;
+ const losses=official?recap.losses:done.length-wins;
+ const source=official?'Bilancio giornaliero':'Esiti ricevuti oggi';
  const imported=new Set();
  if(pending.length){
  const {data:{user}}=await SB.auth.getUser();
@@ -199,7 +202,7 @@ async function bmSignals(){
  own.data.forEach(x=>imported.add(x.bm_signal));
  }
  const expanded=out.querySelector('details')?.open;
- out.innerHTML='<div style="margin-top:8px">Oggi · <b style="color:#65edbf">'+wins+' WIN</b> · <b style="color:#ffa0a6">'+(done.length-wins)+' LOSS</b></div><small>Esiti ricevuti oggi · Ora di Roma · '+bmClock(now)+'</small><b>'+pending.length+' in corso</b><small>Segnali ricevuti nelle ultime 3 ore</small>';
+ out.innerHTML='<div style="margin-top:8px">Oggi · <b style="color:#65edbf">'+wins+' WIN</b> · <b style="color:#ffa0a6">'+losses+' LOSS</b></div><small>'+source+' · Ora di Roma · '+bmClock(now)+'</small><b>'+pending.length+' in corso</b><small>Segnali ricevuti nelle ultime 3 ore</small>';
  function card(x,parent){
  const el=document.createElement('article'),title=document.createElement('strong'),meta=document.createElement('small');
  title.textContent='⚽ '+x.fixture;
@@ -211,7 +214,7 @@ async function bmSignals(){
  parent.append(el);
  }
  pending.forEach(x=>card(x,out));
- if(done.length){const details=document.createElement('details');details.innerHTML='<summary>Esiti di oggi ('+done.length+')</summary>';details.open=!!expanded;done.forEach(x=>card(x,details));out.append(details)}
+ if(done.length){const details=document.createElement('details');details.innerHTML='<summary>Dettagli disponibili ('+done.length+(official&&done.length<wins+losses?' su '+(wins+losses):'')+')</summary>';details.open=!!expanded;done.forEach(x=>card(x,details));out.append(details)}
  }catch{out.textContent='Segnali non disponibili. Riprova tra poco.'}
 }
 async function bmPrepare(x){
@@ -235,7 +238,7 @@ async function bmConfirm(e){
  try{
  const {error}=await SB.rpc('bm_import',{sig:Number(bm('Pick').dataset.signal),acct:bm('Acct').value,amount:bm('Amount').valueAsNumber,price:bm('Price').valueAsNumber});
  if(error){bm('Notice').textContent=error.code==='23505'?'Segnale già registrato.':error.message;return}
- bmCancel();bm('Notice').innerHTML='✓ Puntata registrata. <a style="color:#67eed2" href="/mbrain-tracker">Apri Matrix Profit</a>';await bmSignals();
+ bmCancel();bm('Notice').innerHTML='✓ Puntata registrata. <a style="color:#67eed2" href="/mbrain-tracker">Apri Matrix Profit</a>';await bmLoad();
  }catch{bm('Notice').textContent='Controlla Matrix Profit prima di riprovare.'}
  finally{bmSaving=false;bm('Submit').disabled=false}
 }
@@ -247,11 +250,11 @@ function bmOpen(){
 bm('Dialog').onclose=()=>{clearInterval(bmTimer);bmCancel();bm('Results').replaceChildren();bm('Admin').open=false;bm('Text').value=bm('Lines').value='';bm('Data').hidden=true};
 async function bmLoad(){
  if(bmBusy)return;
- bmBusy=true;bmSignals();bm('Status').textContent='Aggiornamento…';
+ bmBusy=true;bm('Status').textContent='Aggiornamento…';
  try{
  const {data:r,error}=await SB.from('betmatrix_board').select('*').eq('id',1).single();
  if(error||!r)throw Error();
- bmDay=r.day;
+ bmDay=r.day;bmSignals(r);
  const month=new Date(r.day+'T12:00:00Z').toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'Europe/Rome'});
  bm('Status').textContent='Ultimo recap · '+bmDate(r.day)+' · '+r.wins+' vinte · '+r.losses+' perse';
  const cards=bm('Cards');cards.replaceChildren();
@@ -264,7 +267,7 @@ async function bmLoad(){
  bm('Pending').textContent=age>=0&&age<10800000?'Aggiornamento manuale · '+updated+'\n'+(r.pending||'Nessuna puntata in corso'):'Stato non aggiornato'+(updated?' · Ultimo controllo '+updated:'');
  if(!bm('Admin').open)bm('Lines').value=age<10800000?r.pending||'':'';
  bm('Data').hidden=false;
- }catch{bm('Data').hidden=true;bm('Status').textContent='Dati non disponibili. Riprova tra poco.'}finally{bmBusy=false}
+ }catch{bmSignals();bm('Data').hidden=true;bm('Status').textContent='Dati non disponibili. Riprova tra poco.'}finally{bmBusy=false}
 }
 function bmParse(txt){
  const s=txt.replace(/\u00a0/g,' ').toUpperCase();
