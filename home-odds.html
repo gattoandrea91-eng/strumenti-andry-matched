@@ -363,19 +363,33 @@ async function bmSave(list){
 <dialog id="mai" aria-labelledby="maiTitle">
 <header><h2 id="maiTitle">✦ MBrain AI</h2><button id="maiClose" aria-label="Chiudi">✕</button></header>
 <small>Beta privata · Qwen sul tuo dispositivo</small>
-<p>Incolla un regolamento o carica uno screenshot. Puoi controllare il testo prima di analizzarlo.</p>
+<p>Incolla un regolamento o carica uno screenshot. Dopo il caricamento vedrai subito le condizioni riconosciute.</p>
 <button id="maiRead">Leggi screenshot</button> <input type="file" id="maiFile" accept="image/png,image/jpeg,image/webp" hidden>
 <button id="maiClear">Pulisci</button>
-<textarea id="maiText" rows="6" maxlength="4000" aria-label="Testo da analizzare" placeholder="Scrivi una domanda o incolla le condizioni della promo…"></textarea>
+<button id="maiStop" hidden>Interrompi</button><small role="status" id="maiStatus"></small><p id="maiOutput"></p><textarea id="maiText" rows="6" maxlength="4000" aria-label="Testo da analizzare" placeholder="Scrivi una domanda o incolla le condizioni della promo…"></textarea>
 <small>Il browser può scaricare circa 520 MB per l’AI e circa 20 MB per la lettura immagini. Usa il Wi-Fi e un computer con memoria libera. Il download può ripetersi. Nessun costo API. Verifica sempre importi e scadenze.</small>
 <details id="maiEvidence" hidden open style="margin:12px 0;color:#a6f2e4"><summary style="cursor:pointer">Dal testo originale</summary><div style="max-height:140px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;color:#dee9f5"></div></details>
-<footer><button id="maiSend">Analizza</button><button id="maiStop" hidden>Interrompi</button></footer>
-<small role="status" id="maiStatus"></small><p id="maiOutput"></p>
+<footer><button id="maiSend">Approfondisci con Qwen</button></footer>
+
 </dialog>
 <script>
 (()=>{
  const el=k=>document.getElementById('mai'+k),dialog=el(''),input=el('Text'),output=el('Output'),status=el('Status');
- let worker,run=0;
+  function summarize(text){
+  const lines=text.split(/\n+|(?<=[.!?])\s+/).map(s=>s.trim()).filter(Boolean);
+  const fields=[
+   ['Scadenze',/scad|entro|fino al|valid[oa]|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/i],
+   ['Importi',/€|\beuro\b|\d\s*%|bonus|cashback/i],
+   ['Requisiti',/quota|minim|massim|requisit|deposit|rollover|puntat|scommett|giocare|\d+\s*x\b/i],
+   ['Limitazioni',/esclus|soltanto|non (?:è |sono )?(?:valid|ammess|cumul)|riservat|limite/i]
+  ];
+  const parts=fields.map(([name,re])=>{
+   const hits=lines.filter(line=>re.test(line)).slice(0,3);
+   return hits.length?name+'\n'+hits.map(x=>'• '+x.slice(0,250)+(x.length>250?'…':'')).join('\n'):'';
+  }).filter(Boolean);
+  return parts.length?parts.join('\n\n'):'Ho letto il testo, ma non ho riconosciuto condizioni specifiche.\n\n'+text.slice(0,320);
+ }
+ let worker,timer,run=0;
  function evidence(){
   const target=el('Evidence');
   const lines=input.value.split(/\n+|(?<=[.!?])\s+/).map(x=>x.trim()).filter(x=>/€|%|\d+[.,/]\d+|\b(?:euro|rollover|entro|scad\w*|valido|valida|minimo|massimo|esclus\w*|requisiti|quota|giocare|deposito|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b/i.test(x));
@@ -385,7 +399,7 @@ async function bmSave(list){
  input.oninput=()=>{output.textContent='';status.textContent='';evidence()};
  function busy(value){
   for(const k of ['Send','Read','Clear','Text'])el(k).disabled=value;
-  el('Stop').hidden=!value;
+  el('Stop').hidden=!value;if(!value)clearTimeout(timer);
  }
  function stop(){
   run++;worker?.terminate();worker=null;busy(false);status.textContent='';
@@ -404,6 +418,11 @@ async function bmSave(list){
  async function start(payload){
   const id=++run;
   busy(true);output.textContent='';status.textContent='Verifica accesso…';
+  timer=setTimeout(()=>{
+   if(id!==run)return;
+   stop();status.textContent=payload.image?'Lettura troppo lenta. Ritaglia lo screenshot o incolla il testo.':'Tempo scaduto. Riprova con un testo più breve.';
+  },payload.image?90000:300000);
+  status.scrollIntoView({block:'nearest'});
   function fail(){if(id!==run)return;stop();status.textContent='Avvio non riuscito. Controlla la rete e la memoria disponibile o prova da computer.'}
   try{
    const {data:{session}}=await SB.auth.getSession();
@@ -425,8 +444,8 @@ async function bmSave(list){
     if(data.partial){output.textContent=data.partial;return}
     busy(false);
     if('ocr' in data){
-     if(data.ocr)input.value=data.ocr; evidence();
-     status.textContent=data.ocr?'Controlla il testo e premi Analizza.':'Testo non rilevato. Prova con un’immagine più nitida.';
+     if(data.ocr){input.value=data.ocr; evidence();output.textContent=summarize(data.ocr)}
+     status.textContent=data.ocr?'Riepilogo automatico · Verifica le righe estratte con lo screenshot.':'Testo non rilevato. Prova con un’immagine più nitida.';
     }else{
      output.textContent=data.answer;
      status.textContent=data.answer?'Risposta di Qwen · Verifica sul documento originale.':'Risposta vuota. Riprova.';
