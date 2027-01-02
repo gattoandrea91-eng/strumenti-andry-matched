@@ -1,5 +1,5 @@
 import {isIP} from 'node:net';
-async function changeProxy(req,res){
+async function ownerAction(req,res){
   res.setHeader('Cache-Control','no-store');
   const reply=(status,message)=>res.status(status).json({message});
   const denied=()=>reply(403,'Accesso riservato.');
@@ -13,6 +13,7 @@ async function changeProxy(req,res){
     const account=await auth.json();
     if(!account.email_confirmed_at||account.email?.toLowerCase()!=='gattoandrea91@gmail.com')return denied();
   }catch{return reply(503,'Verifica della sessione non disponibile.')}
+  if(req.query.action==='mbrain-ai')return res.status(200).json({source:"(function localAI(){\n let generator,reader;\n const status=text=>postMessage({status:text});\n onmessage=async({data})=>{\n  try{\n   if(data.image){\n    status('Lettura dello screenshot…');\n    if(!reader){\n     importScripts('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');\n     reader=await Tesseract.createWorker('ita');\n    }\n    const result=await reader.recognize(data.image);\n    postMessage({ocr:result.data.text.trim()});\n    return;\n   }\n   if(!generator){\n    status('Avvio di Qwen…');\n    const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js');\n    env.allowLocalModels=false;\n    env.backends.onnx.wasm.numThreads=1;\n    generator=await pipeline('text-generation','onnx-community/Qwen2.5-0.5B-Instruct',{\n     revision:'22942cb7d7ba4cc81bb4673549ca4d4614469b5e',dtype:'q8',device:'wasm',\n     progress_callback:p=>{\n      if(p.file?.endsWith('.onnx')&&p.status==='progress')status('Modello · '+Math.round(p.loaded/1e6)+' / 512 MB');\n      if(p.file?.endsWith('.onnx')&&p.status==='done')status('Preparazione del modello…');\n     }\n    });\n   }\n   status('Analisi sul dispositivo…');\n   let answer='';\n   const {TextStreamer}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js');\n   const streamer=new TextStreamer(generator.tokenizer,{skip_prompt:true,skip_special_tokens:true,callback_function:t=>{answer+=t;postMessage({partial:answer})}});\n   await generator([{role:'system',content:'Sei un assistente italiano. Rispondi in italiano usando solo le informazioni presenti nella domanda.'},{role:'user',content:data.question}],{max_new_tokens:220,do_sample:false,streamer});\n   postMessage({answer:answer.trim()});\n  }catch{postMessage({failed:true})}\n };\n}\n)()"});
   const key=process.env.AIRPROXY_CHANGE_KEY;
   if(!key)return reply(503,'Servizio non configurato.');
   try{
@@ -31,9 +32,9 @@ async function changeProxy(req,res){
 }
 
 export default async function handler(req,res){
-  if(['change-ip','current-ip'].includes(req.query?.action)){
+  if(['change-ip','current-ip','mbrain-ai'].includes(req.query?.action)){
     if(req.method!=='POST')return res.status(405).end();
-    return changeProxy(req,res);
+    return ownerAction(req,res);
   }
   try{
     const r=await fetch('https://raw.githubusercontent.com/gattoandrea91-eng/strumenti-andry-matched/main/trackergatto-v2.html',{cache:'no-store'});
