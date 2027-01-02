@@ -445,7 +445,17 @@ async function bmSave(list){
  el('Send').onclick=()=>{
   if(!input.value.trim()){input.focus();status.textContent='Inserisci un testo o una domanda.';return}
   if(input.value.length>4000){status.textContent='Riduci il testo a 4.000 caratteri.';return}
-  evidence();start({question:input.value.includes("?")?input.value.trim():'Riassumi le condizioni in italiano. Riporta solo cifre e date presenti nel testo.\n'+input.value.trim()});
+  evidence();
+  const question=input.value.trim();
+  if(/scadenza|scade|entro quando|fino a quando/i.test(question)&&question.includes('?')){
+   const dates=question.split(/\n+|(?<=[.!?])\s+/).filter(line=>/\b(?:entro|scad\w*|fino|valid\w*)\b/i.test(line)&&/\b\d{1,2}(?:[./-]\d{1,2}|\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b)/i.test(line));
+   if(dates.length){
+    status.textContent='Scadenze trovate nel testo · Estrazione diretta';
+    output.textContent=dates.join('\n');
+    return;
+   }
+  }
+  start({question:input.value.includes("?")?input.value.trim():'Riassumi le condizioni in italiano. Riporta solo cifre e date presenti nel testo.\n'+input.value.trim()});
  };
 })();
 </script>
