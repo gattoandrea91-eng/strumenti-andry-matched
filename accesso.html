@@ -1,5 +1,5 @@
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Accedi a MatrixOne</title>
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=face1"><meta name="theme-color" content="#070f1e">
+<link rel="manifest" href="/manifest.webmanifest?v=face1"><meta name="theme-color" content="#060708"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="MatrixOne"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=face1">
 <style>
 body{background:#070f1e;color:white;font:16px system-ui;margin:0;padding:24px 20px}
 main{max-width:400px;margin:auto}img{border-radius:14px;vertical-align:middle;margin-right:12px}
@@ -17,7 +17,7 @@ a{color:#74ebcf;display:block;padding:10px 0}p{color:#bdd1e3}#msg:empty{display:
 <label><input type="checkbox" id="reveal"> Mostra password</label>
 <button id="enter">Entra</button><p role="status" id="msg"></p></form>
 <a href="/home-odds.html?accesso=standard">Password dimenticata o registrazione</a>
-<a href="/home-odds.html?accesso=browser" target="_blank" rel="noopener">Apri nel browser</a>
+<a href="/home-odds.html?accesso=standard">Usa il modulo di accesso standard</a>
 </main><script>
 let sb;const el=id=>document.getElementById(id);
 el('reveal').onchange=()=>{el('pass').type=el('reveal').checked?'text':'password'};
@@ -31,7 +31,7 @@ el('auth').onsubmit=async e=>{
   const {error}=await sb.auth.signInWithPassword({email:el('mail').value.trim(),password:el('pass').value});
   if(error){el('msg').textContent=error.message;return}
   el('auth').reset();location.replace('/home-odds.html?accesso=ok')
- }catch{el('msg').textContent='Connessione non riuscita. Riprova o apri nel browser.'}
+ }catch{el('msg').textContent='Connessione non riuscita. Riprova o usa il modulo standard.'}
  finally{el('enter').disabled=false}
 };
 </script><script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></body></html>
