@@ -15,6 +15,8 @@
   "theme_color": "#060708",
   "orientation": "any",
   "icons": [
+    {"src": "/matrixone-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/matrixone-512.png", "sizes": "512x512", "type": "image/png"},
     {
       "src": "/matrixone.svg",
       "type": "image/svg+xml",
