@@ -9,16 +9,11 @@ input:not([type=checkbox]){background:#101f33;color:white;width:100%;border:1px 
 input:focus{outline:2px solid #56ecc7}
 button{background:#56ecc7;color:#071d24;width:100%;font-weight:bold;margin:12px 0}
 a{color:#74ebcf;display:block;padding:10px 0}p{color:#bdd1e3}#msg:empty{display:none}
-</style><style>
-.mxEdit{display:flex;align-items:center;justify-content:space-between}
-.mxEdit label{margin:0;flex:1}
-.mxEdit button{width:auto;margin:0;padding:0 6px;min-height:44px;background:transparent;color:#66efcc;font:600 15px system-ui;cursor:pointer}
-#mail,#pass{touch-action:manipulation;pointer-events:auto;-webkit-user-select:text;user-select:text;caret-color:#62f5d6}
 </style></head><body><main>
 <h1><img src="/apple-touch-icon.png?v=face1" width="54" height="54" alt="">MatrixOne</h1>
 <form method="post" action="/accesso.html" id="auth" onsubmit="return false">
-<div class="mxEdit"><label for="mail">Email</label><button type="button" aria-label="Scrivi email" aria-controls="mail">Scrivi</button></div><input id="mail" type="email" autocomplete="username" autocorrect="off" autocapitalize="none" required>
-<div class="mxEdit"><label for="pass">Password</label><button type="button" aria-label="Scrivi password" aria-controls="pass">Scrivi</button></div><input id="pass" type="password" autocomplete="current-password" required>
+<label for="mail">Email</label><input id="mail" type="email" autocomplete="username" autocorrect="off" autocapitalize="none" required>
+<label for="pass">Password</label><input id="pass" type="password" autocomplete="current-password" required>
 <label><input type="checkbox" id="reveal"> Mostra password</label>
 <button id="enter">Entra</button><p role="status" id="msg"></p></form>
 <a href="/home-odds.html?accesso=standard">Password dimenticata o registrazione</a>
@@ -39,19 +34,4 @@ el('auth').onsubmit=async e=>{
  }catch{el('msg').textContent='Connessione non riuscita. Riprova o usa il modulo standard.'}
  finally{el('enter').disabled=false}
 };
-</script><script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
-for(const button of document.querySelectorAll('.mxEdit button')){
- const field=document.getElementById(button.getAttribute('aria-controls'));
- button.addEventListener('click',()=>{
-  if(document.activeElement===field)field.blur();
-  field.focus();
- });
- let tap=false;
- field.addEventListener('touchstart',e=>{tap=e.touches.length===1},{passive:true});
- field.addEventListener('touchmove',()=>{tap=false},{passive:true});
- field.addEventListener('touchend',event=>{
-  if(!tap)return;
-  if(event.changedTouches.length===1 && document.activeElement!==field)field.focus()
- },{passive:true});
-}
-</script></body></html>
+</script><script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></body></html>
