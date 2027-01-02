@@ -15,11 +15,80 @@ a{color:#74ebcf;display:block;padding:10px 0}p{color:#bdd1e3}#msg:empty{display:
 <label for="mail">Email</label><input id="mail" type="email" autocomplete="username" autocorrect="off" autocapitalize="none" required>
 <label for="pass">Password</label><input id="pass" type="password" autocomplete="current-password" required>
 <label><input type="checkbox" id="reveal"> Mostra password</label>
+<style>
+#openKeys{background:#142b40;color:#67f4d0;border:1px solid #327869;margin:6px 0}
+#pad{margin:8px -14px;padding:6px;background:#0e1e33;border-radius:12px}
+#pad div{display:flex;gap:3px;margin:4px 0}
+#pad button{flex:1;min-width:0;width:auto;padding:0;height:40px;margin:0;font:500 17px system-ui;color:white;background:#253b56;border-radius:6px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#pad button:active,#pad button[aria-pressed=true]{background:#56ecc7;color:#061722}
+#pad .mode button{font-size:14px;font-weight:600}
+#auth input.chosen{border-color:#56ecc7;box-shadow:0 0 0 1px #56ecc7}
+@media(max-height:700px){body{padding-top:10px}h1{margin-bottom:6px}#pad button{height:34px}}
+</style>
+<button id="openKeys" type="button" aria-expanded="false" aria-controls="pad">Usa tastiera interna</button>
+<section hidden id="pad" aria-label="Tastiera interna">
+<div class="mode"><button type="button" id="toMail">Email</button><button type="button" id="toPass">Password</button><button type="button" id="erase" aria-label="Cancella ultimo carattere">⌫</button></div>
+<section id="chars"></section>
+<div class="mode"><button type="button" id="shift">⇧ Maiusc</button><button type="button" id="symbols">#+=</button><button type="button" id="space">Spazio</button><button type="button" id="nextKey">Avanti</button></div>
+</section>
 <button id="enter">Entra</button><p role="status" id="msg"></p></form>
 <a href="/home-odds.html?accesso=standard">Password dimenticata o registrazione</a>
 <a href="/home-odds.html?accesso=standard">Usa il modulo di accesso standard</a>
 </main><script>
 let sb;const el=id=>document.getElementById(id);
+(()=>{
+ const mail=el('mail'),pass=el('pass'),pad=el('pad'),open=el('openKeys');
+ let field=mail,upper=false,symbols=false;
+ function draw(){
+  const rows=symbols?['1234567890','!@#$%^&*()','-_=+[]{}|~',':;,.?/<>\\',"'\x22\x60€£àèéìòù"]:['1234567890','qwertyuiop','asdfghjkl','zxcvbnm@._'];
+  el('chars').replaceChildren();
+  for(const row of rows){
+   const line=document.createElement('div');
+   for(const c of row){
+    const b=document.createElement('button');
+    b.type='button';b.textContent=upper?c.toUpperCase():c;
+    line.append(b)
+   }
+   el('chars').append(line)
+  }
+  el('shift').setAttribute('aria-pressed',String(upper));
+  el('symbols').textContent=symbols?'ABC':'#+=';
+ }
+ function choose(target){
+  field=target;upper=symbols=false;
+  for(const f of [mail,pass]){
+   f.classList.toggle('chosen',!pad.hidden&&field===f);
+   el(f===mail?'toMail':'toPass').setAttribute('aria-pressed',String(field===f))
+  }
+  el('nextKey').textContent=field===mail?'Avanti':'Fine';
+  draw()
+ }
+ function toggle(show){
+  pad.hidden=!show;open.setAttribute('aria-expanded',String(show));
+  open.textContent=show?'Chiudi tastiera interna':'Usa tastiera interna';
+  choose(show&&mail.value?pass:mail);
+  if(show)pad.scrollIntoView({block:'nearest'})
+ }
+ function write(value){
+  field.value=value;
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+  field.scrollLeft=field.scrollWidth
+ }
+ open.onclick=()=>toggle(pad.hidden);
+ el('toMail').onclick=()=>choose(mail);
+ el('toPass').onclick=()=>choose(pass);
+ for(const f of [mail,pass])f.addEventListener('focus',()=>{if(!pad.hidden)choose(f)});
+ el('chars').onclick=e=>{
+  if(e.target.tagName!=='BUTTON')return;
+  write(field.value+e.target.textContent);
+  if(upper){upper=false;draw()}
+ };
+ el('shift').onclick=()=>{upper=!upper;draw()};
+ el('symbols').onclick=()=>{symbols=!symbols;draw()};
+ el('erase').onclick=()=>write(Array.from(field.value).slice(0,-1).join(''));
+ el('space').onclick=()=>write(field.value+' ');
+ el('nextKey').onclick=()=>field===mail?choose(pass):toggle(false);
+})();
 el('reveal').onchange=()=>{el('pass').type=el('reveal').checked?'text':'password'};
 el('auth').onsubmit=async e=>{
  e.preventDefault();
